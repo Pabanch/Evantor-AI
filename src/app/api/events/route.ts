@@ -1,29 +1,25 @@
 import { NextResponse } from "next/server";
-import { events } from "@/lib/data";
-import { rankEvents } from "@/lib/ai";
 
-export async function GET() {
-  return NextResponse.json({
-    events,
-    recommendations: rankEvents()
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const city = url.searchParams.get("city") || "Melbourne";
+  const params = new URLSearchParams({
+    city,
+    lat: url.searchParams.get("lat") || "",
+    lng: url.searchParams.get("lng") || ""
   });
+  const response = await fetch(new URL(`/api/city-events?${params.toString()}`, request.url), {
+    next: { revalidate: 120 }
+  });
+  const data = await response.json();
+  return NextResponse.json(data, { status: response.status });
 }
 
-export async function POST(request: Request) {
-  const payload = await request.json();
-  const created = {
-    id: `evt_${Date.now()}`,
-    organizerId: "org_nova",
-    image: "https://images.unsplash.com/photo-1505373877841-8d25f7d46678?auto=format&fit=crop&w=1200&q=80",
-    booked: 0,
-    interested: 0,
-    views: 0,
-    clicks: 0,
-    visibility: "public",
-    refundPolicy: "Refunds are available until 7 days before the event.",
-    comments: [],
-    ...payload
-  };
-
-  return NextResponse.json({ event: created, persisted: false }, { status: 201 });
+export async function POST() {
+  return NextResponse.json(
+    {
+      error: "Manual event creation is disabled. Evantor AI only publishes live public-source events with real URLs and upcoming dates."
+    },
+    { status: 410 }
+  );
 }

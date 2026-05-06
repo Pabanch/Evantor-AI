@@ -2,12 +2,17 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Evento AI Marketplace",
-  description: "AI-powered two-sided event discovery, ticketing, and organizer analytics platform.",
-  applicationName: "Evento AI",
+  title: "Evantor AI",
+  description: "Real-time AI event discovery for culture, music, food, celebration, and community.",
+  applicationName: "Evantor AI",
+  icons: {
+    icon: "/evantor-ai-icon.svg",
+    shortcut: "/evantor-ai-icon.svg",
+    apple: "/evantor-ai-icon.svg"
+  },
   appleWebApp: {
     capable: true,
-    title: "Evento AI",
+    title: "Evantor AI",
     statusBarStyle: "default"
   },
   formatDetection: {

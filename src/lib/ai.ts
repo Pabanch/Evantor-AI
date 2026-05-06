@@ -153,6 +153,16 @@ function searchRelevance(event: EventItem, words: string[]) {
 }
 
 export function predictCrowd(event: EventItem): CrowdPrediction {
+  if (event.capacity <= 0) {
+    return {
+      expectedAttendance: 0,
+      peakArrivalTime: "Not reported by source",
+      noShowProbability: 0,
+      selloutProbability: 0,
+      demandForecast: [],
+      heatmap: []
+    };
+  }
   const demandRatio = event.booked / event.capacity;
   const trendLift = event.interested / Math.max(event.views, 1);
   const venueScale = getVenueScale(event);
@@ -303,18 +313,9 @@ export async function chatbotReply(message: string, user: UserProfile = currentU
   }
 
   if (intent === "tickets") {
-    const nextBooked = user.bookedEventIds.map((id) => getEvent(id)).find(Boolean);
     return {
-      answer: nextBooked
-        ? `Your next ticket is for ${nextBooked.title} on ${new Intl.DateTimeFormat("en-AU", {
-            weekday: "short",
-            month: "short",
-            day: "numeric",
-            hour: "numeric",
-            minute: "2-digit"
-          }).format(new Date(nextBooked.startsAt))}. Your QR ticket is available in the Tickets view.`
-        : "You do not have any booked tickets yet. I can help you find free events or paid tickets that match your interests.",
-      suggestions: ["Show my tickets", "Find free events", "What should I book next?"]
+      answer: "Ticket wallet and in-app ticketing are currently turned off. Use the official source link on each event for booking, prices, and refund details.",
+      suggestions: ["Find free events", "Events near me", "Open official source"]
     };
   }
 
@@ -340,7 +341,7 @@ export async function chatbotReply(message: string, user: UserProfile = currentU
   if (normalized.includes("trend") || normalized.includes("popular")) {
     const top = rankEvents(user).slice(0, 3);
     return {
-      answer: `Trending near you: ${top.map(({ event }) => event.title).join(", ")}. ${top[0].event.title} is leading because it has ${top[0].event.interested.toLocaleString()} interested users and strong category fit.`,
+      answer: `Top live matches near you: ${top.map(({ event }) => event.title).join(", ")}. Ranking is based on location, category fit, source recency, and your preferences. Engagement counts stay at zero unless a source reports them.`,
       events: top.map(({ event, reason, score }) => ({ id: event.id, title: event.title, reason, score })),
       suggestions: ["Popular near me", "Cheap events", "Weekend events"]
     };
@@ -349,7 +350,7 @@ export async function chatbotReply(message: string, user: UserProfile = currentU
   if (results.length === 0) {
     return {
       answer:
-        "I can help with event discovery, weather, tickets, organizer planning, time/date questions, and your recommendation profile. Try asking: \"What's the weather?\", \"Cheap music events\", or \"How should I price my event?\"",
+        "I can help with event discovery, weather, organizer planning, time/date questions, and your recommendation profile. Try asking: \"What's the weather?\", \"Music events in Sydney\", or \"How should I price my event?\"",
       suggestions: ["What's the weather?", "Show trending events", "Events this weekend"]
     };
   }
@@ -414,7 +415,7 @@ function answerEventQuestion(event: EventItem, normalized: string, user: UserPro
   if (/\b(price|cost|how much|ticket)\b/.test(normalized)) {
     return {
       answer: `${event.title} ticket price: ${price}. ${event.sourceUrl ? "The event detail panel has a Source button with the official listing." : "Pricing is from the app's event catalog."}${event.refundPolicy ? ` Refund policy: ${event.refundPolicy}` : ""}`,
-      suggestions: [`When is ${event.title}?`, `Where is ${event.title}?`, "Show my tickets"]
+      suggestions: [`When is ${event.title}?`, `Where is ${event.title}?`, "Open official source"]
     };
   }
 
@@ -433,6 +434,12 @@ function answerEventQuestion(event: EventItem, normalized: string, user: UserPro
   }
 
   if (/\b(capacity|spots|available|left|attendance|crowd)\b/.test(normalized)) {
+    if (event.capacity <= 0) {
+      return {
+        answer: `${event.title} does not publish capacity, booked, views, or attendance numbers in the connected source data. I will show 0/unknown instead of estimating it.`,
+        suggestions: [`How much is ${event.title}?`, "Open official source", "Nearby events"]
+      };
+    }
     const prediction = predictCrowd(event);
     return {
       answer: `${event.title} has a listed capacity of ${event.capacity.toLocaleString()}, with ${event.booked.toLocaleString()} currently booked in the app data and about ${remaining.toLocaleString()} spots remaining. AI expected attendance is ${prediction.expectedAttendance.toLocaleString()}, with ${Math.round(prediction.selloutProbability * 100)}% sellout pressure.`,
@@ -463,17 +470,17 @@ function answerAppHelp(normalized: string, user: UserProfile) {
     });
     return {
       answer: saved.length
-        ? `You can save events from the heart button on each event card. Your saved events in this demo profile are: ${saved.map((event) => event.title).join(", ")}. A production app would usually add a dedicated Saved tab under Profile or Timeline filters.`
-        : "Use the heart button on event cards to save events. A production app would show them in Profile or a Saved timeline filter.",
-      suggestions: ["Show recommended events", "Where are my tickets?", "Update my interests"]
+        ? `You can save events from the heart button on each event card. Your saved events are: ${saved.map((event) => event.title).join(", ")}.`
+        : "Use the heart button on event cards to save events. Saved events appear from your real logged-in profile state.",
+      suggestions: ["Show recommended events", "Update my interests", "Events near me"]
     };
   }
 
   if (/\b(ticket|tickets|qr|wallet)\b/.test(normalized)) {
     return {
       answer:
-        "Open the Tickets view from the left navigation to see your digital ticket wallet and QR placeholders. Event cards also let you Join free events or Buy ticket for paid events.",
-      suggestions: ["Show my tickets", "How much is Guns N' Roses?", "Refund policy"]
+        "Ticket wallet is currently hidden. For now, open the official source on an event to book, check price, or read refund details.",
+      suggestions: ["Events in Sydney", "Refund policy", "Open official source"]
     };
   }
 
@@ -496,15 +503,15 @@ function answerAppHelp(normalized: string, user: UserProfile) {
   if (/\b(admin|spam|fake|moderation)\b/.test(normalized)) {
     return {
       answer:
-        "Open Admin from the left navigation to view the trust and safety queue. The prototype shows spam/fake-event risk concepts; production would connect this to moderation workflows and model scores.",
-      suggestions: ["Fake event detection", "Organizer verification", "System monitoring"]
+        "Open Admin from the left navigation to view source trust checks and moderation signals for live public-source listings.",
+      suggestions: ["Source verification", "Organizer verification", "System monitoring"]
     };
   }
 
   return {
     answer:
-      "This app has Customer and Organizer modes. Customer mode covers timeline, search, map, tickets, recommendations, saved events, chatbot, and profile-style analytics. Organizer mode covers creating events, managing listings, revenue analytics, AI crowd prediction, pricing, timing, and marketing suggestions.",
-    suggestions: ["How do I create an event?", "Where are saved events?", "How much is Guns N' Roses?"]
+      "This app has Customer and Organizer modes. Customer mode covers timeline, search, map, recommendations, saved events, friends, chatbot, and profile settings. Organizer mode covers live-source event management, analytics placeholders for verified source data, pricing, timing, and marketing suggestions.",
+    suggestions: ["Events in Sydney", "Where are saved events?", "Music events in Auckland"]
   };
 }
 

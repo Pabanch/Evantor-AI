@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import {
   Area,
@@ -8,9 +8,6 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -20,29 +17,30 @@ import {
   Bell,
   Bot,
   CalendarDays,
-  ChartNoAxesCombined,
   Check,
   CreditCard,
   Heart,
   LogIn,
   MapPin,
+  MessageSquare,
+  Moon,
   Users,
   Plus,
-  QrCode,
   ExternalLink,
   Search,
   Settings,
   Share2,
   ShieldCheck,
   Sparkles,
+  Sun,
   Ticket,
-  UserPlus,
   UserRound,
   WandSparkles
 } from "lucide-react";
-import type { CrowdPrediction, EventCategory, EventItem, Organizer, Recommendation, Ticket as TicketType, UserProfile } from "@/lib/types";
+import type { CrowdPrediction, EventCategory, EventItem, Organizer, Recommendation, UserProfile } from "@/lib/types";
 import { distanceKm, formatDistance } from "@/lib/geo";
-import { generateOrganizerAssistant, predictCrowd, rankEvents, searchEvents } from "@/lib/ai";
+import { generateOrganizerAssistant, predictCrowd, rankEvents } from "@/lib/ai";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 type Props = {
   user: UserProfile;
@@ -51,19 +49,17 @@ type Props = {
   organizers: Organizer[];
   similar: Recommendation[];
   prediction: CrowdPrediction;
-  tickets: TicketType[];
 };
 
 type AppNotification = {
   id: string;
-  type: "recommendation" | "nearby" | "reminder" | "ticket" | "friend" | "organizer" | "admin";
+  type: "recommendation" | "nearby" | "reminder" | "availability" | "friend" | "organizer" | "admin";
   title: string;
   body: string;
   time: string;
 };
 
 const categories: Array<EventCategory | "All"> = ["All", "Music", "Tech", "Sports", "Food", "Arts", "Business", "Wellness", "Community"];
-const chartColors = ["#0f766e", "#7c3aed", "#b42318", "#2563eb"];
 const onboardingCategories: EventCategory[] = ["Music", "Tech", "Sports", "Food", "Arts", "Business", "Wellness", "Community"];
 const onboardingEventTypes = [
   "live",
@@ -89,19 +85,93 @@ const onboardingEventTypes = [
 ];
 type CityLocation = { city: string; lat: number; lng: number; label?: string };
 type TimelineFilter = "nearby" | "trending" | "friends" | "recommended" | "weekend";
+type AppView = "timeline" | "map" | "profile" | "mit" | "chat" | "admin";
+type FriendMessage = {
+  id: string;
+  fromId: string;
+  toId: string;
+  text: string;
+  createdAt: string;
+};
 
-export function EventPlatform({ user, users, events, organizers, similar, prediction, tickets }: Props) {
+type SupabaseFriendRequest = {
+  id: string;
+  from_id: string;
+  to_id: string;
+  status: "pending" | "accepted" | "declined";
+  created_at: string;
+};
+
+type MitEvent = {
+  id: string;
+  title: string;
+  date: string;
+  location: string;
+  url: string;
+  source: "live" | "fallback";
+};
+
+type CityEventsResponse = {
+  city: string;
+  updatedAt: string;
+  sourceCount: number;
+  sources: Array<{ name: string; url: string; count: number; status: "live" | "empty" | "error" | "unsupported" }>;
+  events: EventItem[];
+};
+
+const storageKey = "evento_device_state_v1";
+const themeStorageKey = "evantor_ai_theme_v1";
+
+type StoredAppState = {
+  activeUserId: string | null;
+  users: UserProfile[];
+  events: EventItem[];
+  mode: "customer" | "organizer";
+  savedIds: string[];
+  bookedIds: string[];
+  friendIds: string[];
+  messages: FriendMessage[];
+};
+
+export function EventPlatform({ user, users, events, organizers, similar, prediction }: Props) {
+  const supabase = useMemo(() => getSupabaseBrowserClient(), []);
+  const anonymousUser = useMemo<UserProfile>(
+    () => ({
+      ...user,
+      id: "anonymous",
+      name: "Guest",
+      email: "",
+      avatar: "G",
+      friendIds: [],
+      savedEventIds: [],
+      bookedEventIds: [],
+      followingOrganizerIds: [],
+      searchHistory: []
+    }),
+    [user]
+  );
   const [mode, setMode] = useState<"customer" | "organizer">("customer");
-  const [guestUser, setGuestUser] = useState(user);
+  const [guestUser, setGuestUser] = useState(anonymousUser);
   const [activeUser, setActiveUser] = useState<UserProfile | null>(null);
-  const [availableUsers, setAvailableUsers] = useState(users);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState("");
+  const [availableUsers, setAvailableUsers] = useState<UserProfile[]>([]);
+  const [appEvents, setAppEvents] = useState<EventItem[]>([]);
+  const [friendMessages, setFriendMessages] = useState<FriendMessage[]>([]);
+  const [friendRequests, setFriendRequests] = useState<SupabaseFriendRequest[]>([]);
+  const [mitEvents, setMitEvents] = useState<MitEvent[]>([]);
+  const [mitLoading, setMitLoading] = useState(false);
+  const [mitError, setMitError] = useState("");
+  const [cityEventsLoading, setCityEventsLoading] = useState(false);
+  const [cityEventsError, setCityEventsError] = useState("");
+  const [citySourceCount, setCitySourceCount] = useState(0);
+  const [storageHydrated, setStorageHydrated] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "create">("login");
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
-  const [activeView, setActiveView] = useState<"timeline" | "map" | "tickets" | "analytics" | "chat" | "admin">("timeline");
+  const [activeView, setActiveView] = useState<AppView>("timeline");
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [category, setCategory] = useState<EventCategory | "All">("All");
   const [price, setPrice] = useState<"All" | "Free" | "Paid">("All");
@@ -110,20 +180,21 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
   const [bookedIds, setBookedIds] = useState<string[]>([]);
   const [friendIds, setFriendIds] = useState<string[]>([]);
   const [sentFriendRequestIds, setSentFriendRequestIds] = useState<string[]>([]);
-  const [incomingFriendRequestIds, setIncomingFriendRequestIds] = useState<string[]>(["usr_zoe"]);
+  const [incomingFriendRequestIds, setIncomingFriendRequestIds] = useState<string[]>([]);
   const [locationNotice, setLocationNotice] = useState("");
   const [activeFilters, setActiveFilters] = useState<TimelineFilter[]>([]);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [chatInput, setChatInput] = useState("What should I attend this weekend?");
   const [chatLoading, setChatLoading] = useState(false);
   const [chatMessages, setChatMessages] = useState<Array<{ role: "user" | "assistant"; text: string }>>([
-    { role: "assistant", text: "Ask me for events, weather, tickets, time, profile insights, or organizer launch advice." }
+    { role: "assistant", text: "Ask me for events, weather, profile insights, friends, or organizer launch advice." }
   ]);
 
   const viewer = activeUser ?? guestUser;
   const viewerWithState = useMemo(() => ({ ...viewer, friendIds, savedEventIds: savedIds, bookedEventIds: bookedIds }), [bookedIds, friendIds, savedIds, viewer]);
-  const personalizedRecommendations = useMemo(() => rankEvents(viewerWithState, events), [events, viewerWithState]);
+  const personalizedRecommendations = useMemo(() => rankEvents(viewerWithState, appEvents), [appEvents, viewerWithState]);
   const filteredRecommendations = useMemo(() => {
-    const source = query.trim() ? searchEvents(query, viewerWithState) : personalizedRecommendations;
+    const source = query.trim() ? searchLocalRecommendations(query, viewerWithState, appEvents) : personalizedRecommendations;
     return source.filter(({ event, score, model }) => {
       const categoryMatch = category === "All" || event.category === category;
       const priceMatch = price === "All" || (price === "Free" ? isFreeEvent(event) : !isFreeEvent(event));
@@ -134,32 +205,323 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
       const friendsMatch = !activeFilters.includes("friends") || friendsAttending(event.id, availableUsers, friendIds).length > 0;
       return categoryMatch && priceMatch && nearbyMatch && trendingMatch && recommendedMatch && weekendMatch && friendsMatch;
     });
-  }, [activeFilters, availableUsers, category, friendIds, personalizedRecommendations, price, query, viewerWithState]);
-  const selectedEvent = selectedEventId ? events.find((event) => event.id === selectedEventId) : undefined;
+  }, [activeFilters, appEvents, availableUsers, category, friendIds, personalizedRecommendations, price, query, viewerWithState]);
+  const selectedEvent = selectedEventId ? appEvents.find((event) => event.id === selectedEventId) : undefined;
   const selectedOrganizer = selectedEvent ? (organizers.find((organizer) => organizer.id === selectedEvent.organizerId) ?? organizers[0]) : undefined;
   const selectedPrediction = useMemo(() => (selectedEvent ? predictCrowd(selectedEvent) : undefined), [selectedEvent]);
-  const organizerEvents = events.filter((event) => event.organizerId === "org_nova");
+  const userOrganizerId = organizerIdForUser(viewerWithState.id);
+  const organizerEvents = appEvents.filter((event) => event.organizerId === "org_nova" || event.organizerId === userOrganizerId);
   const totals = useMemo(() => {
     const views = organizerEvents.reduce((sum, event) => sum + event.views, 0);
     const clicks = organizerEvents.reduce((sum, event) => sum + event.clicks, 0);
     const joins = organizerEvents.reduce((sum, event) => sum + event.booked, 0);
     const revenue = organizerEvents.reduce((sum, event) => sum + event.booked * event.price, 0);
-    return { views, clicks, joins, revenue, conversion: `${Math.round((joins / clicks) * 100)}%` };
+    return { views, clicks, joins, revenue, conversion: clicks > 0 ? `${Math.round((joins / clicks) * 100)}%` : "0%" };
   }, [organizerEvents]);
 
   const assistant = generateOrganizerAssistant({ category: "Tech", city: user.location.city, price: 49 });
   const notifications = useMemo(
-    () => buildNotifications(viewerWithState, personalizedRecommendations, events, availableUsers, friendIds),
-    [availableUsers, events, friendIds, personalizedRecommendations, viewerWithState]
+    () => (activeUser ? buildNotifications(viewerWithState, personalizedRecommendations, appEvents, availableUsers, friendIds) : []),
+    [activeUser, availableUsers, appEvents, friendIds, personalizedRecommendations, viewerWithState]
   );
   const unreadCount = notifications.filter((notification) => !readNotificationIds.includes(notification.id)).length;
 
-  function joinEvent(event: EventItem) {
-    setBookedIds((ids) => (ids.includes(event.id) ? ids : [...ids, event.id]));
+  useEffect(() => {
+    const stored = window.localStorage.getItem(themeStorageKey);
+    const nextTheme = stored === "dark" || stored === "light" ? stored : "light";
+    setTheme(nextTheme);
+    document.documentElement.classList.toggle("dark", nextTheme === "dark");
+    document.documentElement.style.colorScheme = nextTheme;
+  }, []);
+
+  function toggleTheme() {
+    setTheme((current) => {
+      const next = current === "dark" ? "light" : "dark";
+      window.localStorage.setItem(themeStorageKey, next);
+      document.documentElement.classList.toggle("dark", next === "dark");
+      document.documentElement.style.colorScheme = next;
+      return next;
+    });
   }
 
-  function toggleSave(event: EventItem) {
+  useEffect(() => {
+    if (supabase) {
+      window.localStorage.removeItem(storageKey);
+      setStorageHydrated(true);
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (!raw) {
+        setStorageHydrated(true);
+        return;
+      }
+      const stored = JSON.parse(raw) as Partial<StoredAppState>;
+      if (stored.users?.length) setAvailableUsers(stored.users);
+      if (stored.mode === "customer" || stored.mode === "organizer") setMode(stored.mode);
+      if (Array.isArray(stored.savedIds)) setSavedIds(stored.savedIds);
+      if (Array.isArray(stored.bookedIds)) setBookedIds(stored.bookedIds);
+      if (Array.isArray(stored.friendIds)) setFriendIds(stored.friendIds);
+      if (Array.isArray(stored.messages)) setFriendMessages(stored.messages);
+      if (stored.activeUserId && stored.users?.length) {
+        const storedUser = stored.users.find((item) => item.id === stored.activeUserId);
+        if (storedUser) setActiveUser(storedUser);
+      }
+    } catch {
+      window.localStorage.removeItem(storageKey);
+    } finally {
+      setStorageHydrated(true);
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    if (!storageHydrated) return;
+    if (authUserId) return;
+    const state: StoredAppState = {
+      activeUserId: activeUser?.id ?? null,
+      users: availableUsers,
+      events: appEvents,
+      mode,
+      savedIds,
+      bookedIds,
+      friendIds,
+      messages: friendMessages
+    };
+    window.localStorage.setItem(storageKey, JSON.stringify(state));
+  }, [activeUser?.id, appEvents, authUserId, availableUsers, bookedIds, friendIds, friendMessages, mode, savedIds, storageHydrated]);
+
+  useEffect(() => {
+    if (!supabase) return;
+
+    supabase.auth.getSession().then(({ data }) => {
+      const sessionUser = data.session?.user;
+      if (sessionUser) {
+        setAuthUserId(sessionUser.id);
+        loadSupabaseState(sessionUser.id);
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      const sessionUser = session?.user;
+      if (sessionUser) {
+        setAuthUserId(sessionUser.id);
+        loadSupabaseState(sessionUser.id);
+      } else if (event === "SIGNED_OUT") {
+        setAuthUserId(null);
+        setActiveUser(null);
+        setAvailableUsers([]);
+        setAppEvents([]);
+        setFriendMessages([]);
+        setFriendRequests([]);
+        setFriendIds([]);
+        setSavedIds([]);
+        setBookedIds([]);
+        setIncomingFriendRequestIds([]);
+        setSentFriendRequestIds([]);
+      }
+    });
+
+    return () => listener.subscription.unsubscribe();
+  }, [events, supabase]);
+
+  useEffect(() => {
+    if (!supabase || !authUserId) return;
+
+    const channel = supabase
+      .channel(`evento-live-${authUserId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "friend_requests" }, () => loadSupabaseSocial(authUserId))
+      .on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, () => loadSupabaseSocial(authUserId))
+      .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, () => loadSupabaseMessages(authUserId))
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [authUserId, supabase]);
+
+  useEffect(() => {
+    if (activeView !== "mit" || mitEvents.length || mitLoading) return;
+    loadMitEvents();
+  }, [activeView, mitEvents.length, mitLoading]);
+
+  useEffect(() => {
+    if (!activeUser) return;
+    loadCityEvents(activeUser.location);
+  }, [activeUser?.id]);
+
+  useEffect(() => {
+    if (!activeUser) return;
+    const interval = window.setInterval(() => {
+      loadCityEvents(viewerWithState.location, { silent: true });
+    }, 10 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [activeUser?.id, viewerWithState.location.city, viewerWithState.location.lat, viewerWithState.location.lng]);
+
+  async function loadMitEvents() {
+    setMitLoading(true);
+    setMitError("");
+    try {
+      const response = await fetch("/api/mit-events");
+      if (!response.ok) throw new Error("MIT events request failed");
+      const data = (await response.json()) as { events?: MitEvent[] };
+      setMitEvents(data.events?.length ? data.events : fallbackMitEvents(appEvents));
+    } catch {
+      setMitError("Could not reach MIT right now. Showing saved MIT events.");
+      setMitEvents(fallbackMitEvents(appEvents));
+    } finally {
+      setMitLoading(false);
+    }
+  }
+
+  async function loadSupabaseState(userId: string) {
+    if (!supabase) return;
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      const authUser = authData.user;
+      if (!authUser) return;
+
+      const profile = profileFromAuthUser(authUser);
+      const { error: profileError } = await supabase.from("profiles").upsert(profile);
+      if (profileError) throw profileError;
+
+      await cleanupManualEvents(userId);
+      await Promise.all([loadSupabaseProfiles(userId), loadSupabaseSocial(userId), loadSupabaseMessages(userId), loadSupabaseSignals(userId)]);
+      setAuthNotice("");
+    } catch (error) {
+      console.error(error);
+      setAuthNotice("Supabase is connected, but the database tables are not ready yet. Run supabase-setup.sql in the Supabase SQL editor once.");
+    }
+  }
+
+  async function loadSupabaseProfiles(userId: string) {
+    if (!supabase) return;
+    const { data, error } = await supabase.from("profiles").select("*").order("created_at", { ascending: true });
+    if (error) throw error;
+    const profiles = (data ?? []).map(profileRowToUser);
+    const currentRow = (data ?? []).find((profile: { id: string }) => profile.id === userId) as { mode?: "customer" | "organizer" } | undefined;
+    const current = profiles.find((profile) => profile.id === userId);
+    if (profiles.length) setAvailableUsers(profiles);
+    if (current) {
+      setActiveUser(current);
+      if (currentRow?.mode === "customer" || currentRow?.mode === "organizer") setMode(currentRow.mode);
+    }
+  }
+
+  async function loadSupabaseEvents() {
+    if (!supabase) return;
+    const { data, error } = await supabase.from("events").select("*").order("created_at", { ascending: false });
+    if (error) throw error;
+    const remoteEvents = (data ?? []).map(eventRowToEvent);
+    setAppEvents(remoteEvents.filter((event) => event.sourceUrl));
+  }
+
+  async function cleanupManualEvents(userId: string) {
+    if (!supabase) return;
+    const cleanupKey = `evento_manual_events_cleaned_${userId}`;
+    if (window.localStorage.getItem(cleanupKey)) return;
+    const { error } = await supabase.from("events").delete().eq("organizer_id", userId);
+    if (error) {
+      setAuthNotice("Run the updated supabase-setup.sql once so Evantor AI can remove old manually-created events.");
+      return;
+    }
+    window.localStorage.setItem(cleanupKey, "1");
+  }
+
+  async function loadCityEvents(location: UserProfile["location"], options?: { silent?: boolean }) {
+    if (!options?.silent) setCityEventsLoading(true);
+    if (!options?.silent) setCityEventsError("");
+    try {
+      const params = new URLSearchParams({
+        city: location.city,
+        lat: String(location.lat),
+        lng: String(location.lng)
+      });
+      const response = await fetch(`/api/city-events?${params.toString()}`);
+      if (!response.ok) throw new Error("City event discovery failed");
+      const data = (await response.json()) as CityEventsResponse;
+      setCitySourceCount(data.sourceCount);
+      setAppEvents(data.events ?? []);
+      if (!options?.silent) {
+        setLocationNotice(
+          data.events.length
+            ? `Loaded ${data.events.length} active real event listings from ${data.sourceCount} live source${data.sourceCount === 1 ? "" : "s"} for ${data.city}. Expired events are removed automatically.`
+            : `No active public event listings were found for ${data.city} yet. Try another city or check again later.`
+        );
+      }
+    } catch {
+      if (!options?.silent) {
+        setCityEventsError("Could not load live city events right now. Try another city or refresh in a minute.");
+        setAppEvents([]);
+      }
+    } finally {
+      if (!options?.silent) setCityEventsLoading(false);
+    }
+  }
+
+  async function loadSupabaseSocial(userId: string) {
+    if (!supabase) return;
+    const [requestResult, friendshipResult] = await Promise.all([
+      supabase.from("friend_requests").select("*").or(`from_id.eq.${userId},to_id.eq.${userId}`).order("created_at", { ascending: false }),
+      supabase.from("friendships").select("*").or(`user_id.eq.${userId},friend_id.eq.${userId}`)
+    ]);
+    if (requestResult.error) throw requestResult.error;
+    if (friendshipResult.error) throw friendshipResult.error;
+    const requests = (requestResult.data ?? []) as SupabaseFriendRequest[];
+    setFriendRequests(requests);
+    setSentFriendRequestIds(requests.filter((request) => request.from_id === userId && request.status === "pending").map((request) => request.to_id));
+    setIncomingFriendRequestIds(requests.filter((request) => request.to_id === userId && request.status === "pending").map((request) => request.from_id));
+    const nextFriendIds = (friendshipResult.data ?? []).map((friendship: { user_id: string; friend_id: string }) =>
+      friendship.user_id === userId ? friendship.friend_id : friendship.user_id
+    );
+    setFriendIds([...new Set(nextFriendIds)]);
+  }
+
+  async function loadSupabaseMessages(userId: string) {
+    if (!supabase) return;
+    const { data, error } = await supabase.from("messages").select("*").or(`from_id.eq.${userId},to_id.eq.${userId}`).order("created_at", { ascending: true });
+    if (error) throw error;
+    setFriendMessages(
+      (data ?? []).map((message: { id: string; from_id: string; to_id: string; text: string; created_at: string }) => ({
+        id: message.id,
+        fromId: message.from_id,
+        toId: message.to_id,
+        text: message.text,
+        createdAt: message.created_at
+      }))
+    );
+  }
+
+  async function loadSupabaseSignals(userId: string) {
+    if (!supabase) return;
+    const { data, error } = await supabase.from("user_event_signals").select("*").eq("user_id", userId);
+    if (error) throw error;
+    setSavedIds((data ?? []).filter((signal: { signal: string }) => signal.signal === "saved").map((signal: { event_id: string }) => signal.event_id));
+    setBookedIds((data ?? []).filter((signal: { signal: string }) => signal.signal === "booked").map((signal: { event_id: string }) => signal.event_id));
+  }
+
+  async function toggleSave(event: EventItem) {
+    if (supabase && authUserId) {
+      if (savedIds.includes(event.id)) {
+        await supabase.from("user_event_signals").delete().eq("user_id", authUserId).eq("event_id", event.id).eq("signal", "saved");
+      } else {
+        await supabase.from("user_event_signals").upsert({ user_id: authUserId, event_id: event.id, signal: "saved" });
+      }
+      await loadSupabaseSignals(authUserId);
+      return;
+    }
     setSavedIds((ids) => (ids.includes(event.id) ? ids.filter((id) => id !== event.id) : [...ids, event.id]));
+    setAvailableUsers((items) =>
+      items.map((item) =>
+        item.id === viewerWithState.id
+          ? {
+              ...item,
+              savedEventIds: item.savedEventIds.includes(event.id)
+                ? item.savedEventIds.filter((id) => id !== event.id)
+                : [...item.savedEventIds, event.id]
+            }
+          : item
+      )
+    );
   }
 
   async function sendChat(prompt = chatInput) {
@@ -175,8 +537,8 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
         body: JSON.stringify({ message: trimmed, user: viewerWithState })
       });
       if (!response.ok) throw new Error("Chat request failed");
-      const data = (await response.json()) as { answer?: string; events?: Array<{ title: string; score: number }> };
-      const eventList = data.events?.length ? `\n\nMatches: ${data.events.map((event) => `${event.title} (${event.score}%)`).join(", ")}` : "";
+      const data = (await response.json()) as { answer?: string; events?: Array<{ title: string }> };
+      const eventList = data.events?.length ? `\n\nMatches: ${data.events.map((event) => event.title).join(", ")}` : "";
       setChatMessages((messages) => [...messages, { role: "assistant", text: `${data.answer ?? "I can help with that."}${eventList}` }]);
     } catch {
       setChatMessages((messages) => [
@@ -198,18 +560,17 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
     setFriendIds(nextUser.friendIds ?? []);
     setSelectedEventId(null);
     setAuthOpen(false);
-    setAccountMenuOpen(false);
   }
 
-  function logout() {
+  async function logout() {
+    if (supabase && authUserId) {
+      await supabase.auth.signOut();
+    }
     setActiveUser(null);
-    setSavedIds([]);
-    setBookedIds([]);
-    setFriendIds([]);
+    setAuthUserId(null);
     setMode("customer");
     setActiveView("timeline");
     setSelectedEventId(null);
-    setAccountMenuOpen(false);
   }
 
   function createAccount(formData: FormData) {
@@ -242,6 +603,70 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
     loginAs(nextUser);
   }
 
+  async function createEvent(_formData: FormData) {
+    void _formData;
+    setAuthNotice("Manual event creation is disabled now. Evantor AI only shows events pulled from live public sources with real URLs.");
+  }
+
+  async function sendFriendMessage(friendId: string, text: string) {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (supabase && authUserId) {
+      const { error } = await supabase.from("messages").insert({ from_id: authUserId, to_id: friendId, text: trimmed });
+      if (error) setAuthNotice(error.message);
+      else await loadSupabaseMessages(authUserId);
+      return;
+    }
+    setFriendMessages((messages) => [
+      ...messages,
+      {
+        id: `msg_${Date.now()}`,
+        fromId: viewerWithState.id,
+        toId: friendId,
+        text: trimmed,
+        createdAt: new Date().toISOString()
+      }
+    ]);
+  }
+
+  async function updateProfile(formData: FormData) {
+    const name = String(formData.get("name") || viewerWithState.name).trim() || viewerWithState.name;
+    const email = String(formData.get("email") || viewerWithState.email).trim() || viewerWithState.email;
+    const city = String(formData.get("city") || viewerWithState.location.city).trim() || viewerWithState.location.city;
+    const budget = String(formData.get("budget") || viewerWithState.budget) as UserProfile["budget"];
+    const interests = formData.getAll("interests").map(String) as EventCategory[];
+    const updated: UserProfile = {
+      ...viewerWithState,
+      name,
+      email,
+      avatar: initials(name),
+      budget,
+      interests: interests.length ? interests : viewerWithState.interests,
+      location: {
+        ...viewerWithState.location,
+        city
+      }
+    };
+    if (activeUser) setActiveUser(updated);
+    else setGuestUser(updated);
+    setAvailableUsers((items) => items.map((item) => (item.id === updated.id ? updated : item)));
+    if (supabase && authUserId) {
+      await supabase
+        .from("profiles")
+        .update({
+          name,
+          email,
+          avatar: initials(name),
+          city,
+          budget,
+          interests
+        })
+        .eq("id", authUserId);
+      await loadSupabaseProfiles(authUserId);
+    }
+    loadCityEvents(updated.location);
+  }
+
   function updateLocation(location: UserProfile["location"], notice: string) {
     const updated = { ...viewerWithState, location };
     if (activeUser) setActiveUser(updated);
@@ -250,6 +675,7 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
     setLocationNotice(notice);
     setActiveFilters((filters) => (filters.includes("nearby") ? filters : ["nearby", ...filters]));
     setSelectedEventId(null);
+    loadCityEvents(location);
   }
 
   function useBrowserLocation() {
@@ -282,14 +708,70 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
     setActiveFilters((filters) => (filters.includes(filter) ? filters.filter((item) => item !== filter) : [...filters, filter]));
   }
 
+  async function sendFriendRequest(id: string) {
+    if (supabase && authUserId) {
+      const { error } = await supabase.from("friend_requests").insert({ from_id: authUserId, to_id: id, status: "pending" });
+      if (error) setAuthNotice(error.message);
+      else await loadSupabaseSocial(authUserId);
+      return;
+    }
+    setSentFriendRequestIds((ids) => (ids.includes(id) ? ids : [...ids, id]));
+  }
+
+  async function acceptFriendRequest(id: string) {
+    if (supabase && authUserId) {
+      const request = friendRequests.find((item) => item.from_id === id && item.to_id === authUserId && item.status === "pending");
+      if (request) await supabase.from("friend_requests").update({ status: "accepted" }).eq("id", request.id);
+      await supabase.from("friendships").upsert([
+        { user_id: authUserId, friend_id: id },
+        { user_id: id, friend_id: authUserId }
+      ]);
+      await loadSupabaseSocial(authUserId);
+      return;
+    }
+    setFriendIds((ids) => (ids.includes(id) ? ids : [...ids, id]));
+    setIncomingFriendRequestIds((ids) => ids.filter((item) => item !== id));
+  }
+
+  async function removeFriend(id: string) {
+    if (supabase && authUserId) {
+      await supabase.from("friendships").delete().eq("user_id", authUserId).eq("friend_id", id);
+      await supabase.from("friendships").delete().eq("user_id", id).eq("friend_id", authUserId);
+      await loadSupabaseSocial(authUserId);
+      return;
+    }
+    setFriendIds((ids) => ids.filter((item) => item !== id));
+  }
+
+  async function signInWithGoogle() {
+    if (!supabase) {
+      setAuthNotice("Supabase environment variables are missing.");
+      return;
+    }
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: window.location.origin
+      }
+    });
+    if (error) setAuthNotice(error.message);
+  }
+
+  async function setAppMode(nextMode: "customer" | "organizer") {
+    setMode(nextMode);
+    if (supabase && authUserId) {
+      await supabase.from("profiles").update({ mode: nextMode }).eq("id", authUserId);
+    }
+  }
+
   return (
     <main className="min-h-screen">
       <TopBar
         mode={mode}
-        setMode={setMode}
+        setMode={setAppMode}
+        theme={theme}
+        toggleTheme={toggleTheme}
         user={activeUser}
-        accountMenuOpen={accountMenuOpen}
-        setAccountMenuOpen={setAccountMenuOpen}
         notifications={notifications}
         notificationsOpen={notificationsOpen}
         friendsOpen={friendsOpen}
@@ -304,18 +786,38 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
         setFriendsOpen={setFriendsOpen}
         markNotificationRead={(id) => setReadNotificationIds((ids) => (ids.includes(id) ? ids : [...ids, id]))}
         markAllNotificationsRead={() => setReadNotificationIds(notifications.map((notification) => notification.id))}
-        sendFriendRequest={(id) => setSentFriendRequestIds((ids) => (ids.includes(id) ? ids : [...ids, id]))}
-        acceptFriendRequest={(id) => {
-          setFriendIds((ids) => (ids.includes(id) ? ids : [...ids, id]));
-          setIncomingFriendRequestIds((ids) => ids.filter((item) => item !== id));
+        sendFriendRequest={sendFriendRequest}
+        acceptFriendRequest={acceptFriendRequest}
+        removeFriend={removeFriend}
+        onOpenProfile={() => {
+          setActiveView("profile");
+          setFriendsOpen(false);
         }}
-        removeFriend={(id) => setFriendIds((ids) => ids.filter((item) => item !== id))}
-        onLogout={logout}
+        onOpenMit={() => {
+          setActiveView("mit");
+          setFriendsOpen(false);
+          setNotificationsOpen(false);
+        }}
         onOpenAuth={(nextMode) => {
           setAuthMode(nextMode);
           setAuthOpen(true);
         }}
       />
+      {!activeUser ? (
+        <section className="mx-auto max-w-xl px-4 py-16 text-center sm:py-24">
+          <div className="panel rounded-md p-6 sm:p-8">
+            <Image src="/evantor-ai-logo.svg" alt="Evantor AI logo" width={76} height={76} priority className="mx-auto h-20 w-20 rounded-[24px]" />
+            <h2 className="mt-5 text-2xl font-semibold tracking-tight">Sign in to Evantor AI</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              Real profiles only. Sign in with Google to follow people, send requests, create events, receive notifications, and message in real time.
+            </p>
+            {authNotice ? <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{authNotice}</p> : null}
+            <button onClick={signInWithGoogle} className="mt-6 w-full rounded-md bg-slate-950 px-4 py-3 text-sm font-semibold text-white">
+              Continue with Google
+            </button>
+          </div>
+        </section>
+      ) : (
       <div className={`mx-auto grid max-w-[1500px] gap-5 px-3 pb-28 pt-4 sm:px-4 sm:py-5 lg:pb-5 ${
         selectedEvent ? "lg:grid-cols-[248px_minmax(0,1fr)_368px]" : "lg:grid-cols-[248px_minmax(0,1fr)]"
       }`}>
@@ -335,26 +837,52 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
               query={query}
               setQuery={setQuery}
               savedIds={savedIds}
-              bookedIds={bookedIds}
               onSave={toggleSave}
-              onJoin={joinEvent}
               activeFilters={activeFilters}
               toggleFilter={toggleFilter}
               locationNotice={locationNotice}
+              cityEventsLoading={cityEventsLoading}
+              cityEventsError={cityEventsError}
+              citySourceCount={citySourceCount}
               onUseBrowserLocation={useBrowserLocation}
               onManualLocation={(location) => updateLocation(location, `Using ${location.label ?? location.city} for nearby recommendations.`)}
               users={availableUsers}
               friendIds={friendIds}
             />
           )}
-          {mode === "customer" && activeView === "map" && <MapView events={events} user={viewerWithState} setSelectedEventId={setSelectedEventId} />}
-          {mode === "customer" && activeView === "tickets" && <TicketWallet tickets={tickets} events={events} bookedIds={bookedIds} />}
-          {mode === "customer" && activeView === "analytics" && <CustomerAnalytics user={viewerWithState} events={events} />}
-          {mode === "organizer" && activeView !== "chat" && activeView !== "admin" && (
-            <OrganizerDashboard events={organizerEvents} totals={totals} prediction={prediction} assistant={assistant} />
+          {mode === "customer" && activeView === "map" && <MapView events={appEvents} user={viewerWithState} setSelectedEventId={setSelectedEventId} />}
+          {activeView === "profile" && (
+            <ProfileView
+              user={viewerWithState}
+              mode={mode}
+              setMode={setAppMode}
+              events={appEvents}
+              users={availableUsers}
+              friendIds={friendIds}
+              messages={friendMessages}
+              savedCount={savedIds.length}
+              friendCount={friendIds.length}
+              onSaveProfile={updateProfile}
+              onSendFriendMessage={sendFriendMessage}
+              onLogout={logout}
+            />
+          )}
+          {activeView === "mit" && (
+            <MitEventsView
+              events={mitEvents}
+              loading={mitLoading}
+              error={mitError}
+              onRefresh={() => {
+                setMitEvents([]);
+                loadMitEvents();
+              }}
+            />
+          )}
+          {mode === "organizer" && activeView !== "chat" && activeView !== "admin" && activeView !== "profile" && activeView !== "mit" && (
+            <OrganizerDashboard events={organizerEvents} totals={totals} prediction={prediction} assistant={assistant} onCreateEvent={createEvent} />
           )}
           {activeView === "chat" && <Chatbot messages={chatMessages} input={chatInput} setInput={setChatInput} send={sendChat} mode={mode} loading={chatLoading} />}
-          {activeView === "admin" && <AdminPanel events={events} organizers={organizers} />}
+          {activeView === "admin" && <AdminPanel events={appEvents} organizers={organizers} />}
         </section>
 
         {selectedEvent && selectedOrganizer && selectedPrediction ? (
@@ -366,21 +894,22 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
             similar={similar}
             prediction={selectedPrediction}
             saved={savedIds.includes(selectedEvent.id)}
-            booked={bookedIds.includes(selectedEvent.id)}
             onSave={() => toggleSave(selectedEvent)}
-            onJoin={() => joinEvent(selectedEvent)}
             onClose={() => setSelectedEventId(null)}
           />
         ) : null}
       </div>
+      )}
       {authOpen && (
-        <AuthDialog
+        <RealAuthDialog
           mode={authMode}
           setMode={setAuthMode}
           users={availableUsers}
           activeUser={activeUser}
           onLogin={loginAs}
           onCreate={createAccount}
+          onGoogleLogin={signInWithGoogle}
+          authNotice={authNotice}
           onClose={() => setAuthOpen(false)}
         />
       )}
@@ -394,21 +923,20 @@ function MobileNav({
   setActiveView,
   mode
 }: {
-  activeView: "timeline" | "map" | "tickets" | "analytics" | "chat" | "admin";
-  setActiveView: (view: "timeline" | "map" | "tickets" | "analytics" | "chat" | "admin") => void;
+  activeView: AppView;
+  setActiveView: (view: AppView) => void;
   mode: "customer" | "organizer";
 }) {
   const items = [
     { id: "timeline", label: mode === "customer" ? "Feed" : "Create", icon: CalendarDays },
     { id: "map", label: "Map", icon: MapPin },
-    { id: "tickets", label: "Tickets", icon: Ticket },
-    { id: "analytics", label: "Stats", icon: ChartNoAxesCombined },
-    { id: "chat", label: "AI", icon: Bot }
+    { id: "profile", label: "Profile", icon: UserRound },
+    { id: "chat", label: "AI Chat", icon: Bot }
   ] as const;
 
   return (
     <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/92 px-2 pt-2 shadow-[0_-18px_44px_rgba(15,23,42,0.10)] backdrop-blur-xl lg:hidden">
-      <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
+      <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
         {items.map((item) => {
           const Icon = item.icon;
           return (
@@ -429,12 +957,36 @@ function MobileNav({
   );
 }
 
+function DismissibleLayer({ children, onDismiss }: { children: React.ReactNode; onDismiss: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handlePointerDown(event: PointerEvent) {
+      if (!ref.current || ref.current.contains(event.target as Node)) return;
+      onDismiss();
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onDismiss();
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onDismiss]);
+
+  return <div ref={ref}>{children}</div>;
+}
+
 function TopBar({
   mode,
   setMode,
+  theme,
+  toggleTheme,
   user,
-  accountMenuOpen,
-  setAccountMenuOpen,
   notifications,
   notificationsOpen,
   friendsOpen,
@@ -452,14 +1004,15 @@ function TopBar({
   sendFriendRequest,
   acceptFriendRequest,
   removeFriend,
-  onLogout,
+  onOpenProfile,
+  onOpenMit,
   onOpenAuth
 }: {
   mode: "customer" | "organizer";
   setMode: (mode: "customer" | "organizer") => void;
+  theme: "light" | "dark";
+  toggleTheme: () => void;
   user: UserProfile | null;
-  accountMenuOpen: boolean;
-  setAccountMenuOpen: (open: boolean) => void;
   notifications: AppNotification[];
   notificationsOpen: boolean;
   friendsOpen: boolean;
@@ -477,20 +1030,25 @@ function TopBar({
   sendFriendRequest: (id: string) => void;
   acceptFriendRequest: (id: string) => void;
   removeFriend: (id: string) => void;
-  onLogout: () => void;
+  onOpenProfile: () => void;
+  onOpenMit: () => void;
   onOpenAuth: (mode: "login" | "create") => void;
 }) {
   return (
-    <header className="safe-top sticky top-0 z-20 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
+    <header className="safe-top sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
       <div className="mx-auto flex max-w-[1500px] items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4 sm:py-3.5">
-        <div className="premium-ring flex h-10 w-10 items-center justify-center rounded-md bg-slate-950 text-white shadow-sm">
-          <Sparkles size={20} />
-        </div>
         <div className="mr-auto min-w-0">
-          <h1 className="text-lg font-semibold tracking-normal">Evento AI</h1>
-          <p className="hidden text-xs text-slate-500 sm:block">Personalized discovery, ticketing, and organizer intelligence</p>
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Image src="/evantor-ai-logo.svg" alt="Evantor AI logo" width={42} height={42} priority className="h-10 w-10 shrink-0 rounded-[14px]" />
+              <div className="min-w-0 leading-tight">
+                <h1 className="bg-gradient-to-tr from-[#f58529] via-[#dd2a7b] to-[#515bd4] bg-clip-text text-xl font-semibold tracking-tight text-transparent sm:text-2xl">
+                  Evantor AI
+                </h1>
+                <p className="hidden text-[11px] font-medium text-slate-500 sm:block">Real-time events</p>
+              </div>
+            </div>
         </div>
-        <div className="hidden rounded-md border border-slate-200 bg-slate-100/70 p-1 shadow-inner sm:flex">
+        {user ? <div className="hidden rounded-md border border-slate-200 bg-slate-50 p-1 sm:flex">
           <button
             className={`rounded px-3 py-1.5 text-sm font-medium ${mode === "customer" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-950"}`}
             onClick={() => setMode("customer")}
@@ -503,7 +1061,24 @@ function TopBar({
           >
             Organizer
           </button>
-        </div>
+        </div> : null}
+        {user ? (
+          <button
+            onClick={onOpenMit}
+            className="flex h-10 items-center justify-center rounded-md border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-950 shadow-sm hover:bg-slate-50"
+            aria-label="Open Melbourne Institute of Technology events"
+          >
+            MIT
+          </button>
+        ) : null}
+        <button
+          onClick={toggleTheme}
+          className="flex h-10 w-10 items-center justify-center rounded-md border border-slate-200 bg-white shadow-sm hover:-translate-y-0.5 hover:border-teal-300"
+          aria-label={theme === "dark" ? "Switch to light mode" : "Switch to OLED dark mode"}
+          title={theme === "dark" ? "Light mode" : "OLED dark mode"}
+        >
+          {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
         <div className="relative">
           <button
             onClick={() => {
@@ -521,16 +1096,19 @@ function TopBar({
             ) : null}
           </button>
           {friendsOpen ? (
-            <FriendsPanel
-              users={users}
-              viewer={viewer}
-              friendIds={friendIds}
-              sentFriendRequestIds={sentFriendRequestIds}
-              incomingFriendRequestIds={incomingFriendRequestIds}
-              sendFriendRequest={sendFriendRequest}
-              acceptFriendRequest={acceptFriendRequest}
-              removeFriend={removeFriend}
-            />
+            <DismissibleLayer onDismiss={() => setFriendsOpen(false)}>
+              <FriendsPanel
+                users={users}
+                viewer={viewer}
+                friendIds={friendIds}
+                sentFriendRequestIds={sentFriendRequestIds}
+                incomingFriendRequestIds={incomingFriendRequestIds}
+                sendFriendRequest={sendFriendRequest}
+                acceptFriendRequest={acceptFriendRequest}
+                removeFriend={removeFriend}
+                onOpenProfile={onOpenProfile}
+              />
+            </DismissibleLayer>
           ) : null}
         </div>
         <div className="relative">
@@ -550,82 +1128,53 @@ function TopBar({
             ) : null}
           </button>
           {notificationsOpen ? (
-            <div className="panel fixed inset-x-3 top-[72px] max-h-[75dvh] overflow-hidden rounded-md sm:absolute sm:inset-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[min(92vw,380px)]">
-              <div className="flex items-center justify-between border-b border-slate-100 p-3">
-                <div>
-                  <p className="font-semibold">Notifications</p>
-                  <p className="text-xs text-slate-500">{unreadCount} unread updates</p>
+            <DismissibleLayer onDismiss={() => setNotificationsOpen(false)}>
+              <div className="panel fixed inset-x-3 top-[72px] max-h-[75dvh] overflow-hidden rounded-md sm:absolute sm:inset-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[min(92vw,380px)]">
+                <div className="flex items-center justify-between border-b border-slate-100 p-3">
+                  <div>
+                    <p className="font-semibold">Notifications</p>
+                    <p className="text-xs text-slate-500">{unreadCount} unread updates</p>
+                  </div>
+                  <button onClick={markAllNotificationsRead} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600">
+                    Mark all read
+                  </button>
                 </div>
-                <button onClick={markAllNotificationsRead} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600">
-                  Mark all read
-                </button>
-              </div>
-              <div className="max-h-[calc(75dvh-64px)] overflow-y-auto p-2 sm:max-h-[460px]">
-                {notifications.map((notification) => {
-                  const unread = !readNotificationIds.includes(notification.id);
-                  return (
-                    <button
-                      key={notification.id}
-                      onClick={() => markNotificationRead(notification.id)}
-                      className={`mb-2 w-full rounded-md border p-3 text-left ${
-                        unread ? "border-teal-200 bg-teal-50" : "border-slate-100 bg-white hover:bg-slate-50"
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${unread ? "bg-teal-700" : "bg-slate-300"}`} />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-medium">{notification.title}</p>
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-500">{notification.type}</span>
+                <div className="max-h-[calc(75dvh-64px)] overflow-y-auto p-2 sm:max-h-[460px]">
+                  {notifications.map((notification) => {
+                    const unread = !readNotificationIds.includes(notification.id);
+                    return (
+                      <button
+                        key={notification.id}
+                        onClick={() => markNotificationRead(notification.id)}
+                        className={`mb-2 w-full rounded-md border p-3 text-left ${
+                          unread ? "border-teal-200 bg-teal-50" : "border-slate-100 bg-white hover:bg-slate-50"
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${unread ? "bg-teal-700" : "bg-slate-300"}`} />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-medium">{notification.title}</p>
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-500">{notification.type}</span>
+                            </div>
+                            <p className="mt-1 text-sm text-slate-600">{notification.body}</p>
+                            <p className="mt-2 text-xs text-slate-400">{notification.time}</p>
                           </div>
-                          <p className="mt-1 text-sm text-slate-600">{notification.body}</p>
-                          <p className="mt-2 text-xs text-slate-400">{notification.time}</p>
                         </div>
-                      </div>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            </DismissibleLayer>
           ) : null}
         </div>
-        {user ? (
-          <div className="relative">
-            <button onClick={() => setAccountMenuOpen(!accountMenuOpen)} className="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-2 py-1 shadow-sm hover:-translate-y-0.5 hover:border-teal-300">
-              <div className="flex h-8 w-8 items-center justify-center rounded bg-slate-900 text-xs font-semibold text-white">{user.avatar}</div>
-              <span className="hidden text-sm font-medium sm:inline">{user.name}</span>
-            </button>
-            {accountMenuOpen ? (
-              <div className="panel absolute right-0 mt-2 w-64 rounded-md p-2">
-                <div className="border-b border-slate-100 px-2 py-2">
-                  <p className="font-medium">{user.name}</p>
-                  <p className="text-xs text-slate-500">{user.email}</p>
-                </div>
-                {["Profile", "Saved events", "Ticket wallet", "Account settings"].map((item) => (
-                  <button key={item} className="mt-1 flex w-full items-center justify-between rounded px-2 py-2 text-left text-sm hover:bg-slate-50">
-                    {item}
-                    <ChevronSmall />
-                  </button>
-                ))}
-                <button onClick={onLogout} className="mt-2 flex w-full items-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-sm font-semibold text-white">
-                  <LogIn size={16} />
-                  Logout
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <>
-            <button onClick={() => onOpenAuth("login")} className="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium shadow-sm hover:-translate-y-0.5 hover:border-teal-300">
+        {!user ? (
+          <button onClick={() => onOpenAuth("login")} className="flex items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white shadow-sm">
               <LogIn size={16} />
-              Login
+              Sign in
             </button>
-            <button onClick={() => onOpenAuth("create")} className="premium-ring hidden items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white sm:flex hover:-translate-y-0.5">
-              <UserPlus size={16} />
-              Create account
-            </button>
-          </>
-        )}
+        ) : null}
       </div>
     </header>
   );
@@ -639,7 +1188,8 @@ function FriendsPanel({
   incomingFriendRequestIds,
   sendFriendRequest,
   acceptFriendRequest,
-  removeFriend
+  removeFriend,
+  onOpenProfile
 }: {
   users: UserProfile[];
   viewer: UserProfile;
@@ -649,25 +1199,42 @@ function FriendsPanel({
   sendFriendRequest: (id: string) => void;
   acceptFriendRequest: (id: string) => void;
   removeFriend: (id: string) => void;
+  onOpenProfile: () => void;
 }) {
+  const [friendSearch, setFriendSearch] = useState("");
   const friends = users.filter((user) => friendIds.includes(user.id));
   const incoming = users.filter((user) => incomingFriendRequestIds.includes(user.id));
+  const normalizedSearch = friendSearch.trim().toLowerCase();
   const suggestions = users.filter(
-    (user) =>
-      user.id !== viewer.id &&
-      !friendIds.includes(user.id) &&
-      !sentFriendRequestIds.includes(user.id) &&
-      !incomingFriendRequestIds.includes(user.id)
+    (user) => {
+      const searchableText = `${user.name} ${user.email} ${user.location.city} ${user.interests.join(" ")}`.toLowerCase();
+      return (
+        user.id !== viewer.id &&
+        !friendIds.includes(user.id) &&
+        !sentFriendRequestIds.includes(user.id) &&
+        !incomingFriendRequestIds.includes(user.id) &&
+        (!normalizedSearch || searchableText.includes(normalizedSearch))
+      );
+    }
   );
 
   return (
     <div className="panel fixed inset-x-3 top-[72px] max-h-[75dvh] overflow-hidden rounded-md sm:absolute sm:inset-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[min(92vw,420px)]">
       <div className="border-b border-slate-100 p-3">
-        <p className="font-semibold">Friends</p>
-        <p className="text-xs text-slate-500">Manage requests, suggestions, and friends attending events.</p>
+        <p className="font-semibold">Connections</p>
+        <p className="text-xs text-slate-500">Follow real profiles, approve requests, and message people.</p>
+        <label className="relative mt-3 block">
+          <Search className="absolute left-3 top-2.5 text-slate-400" size={14} />
+          <input
+            value={friendSearch}
+            onChange={(event) => setFriendSearch(event.target.value)}
+            placeholder="Search friends"
+            className="h-9 w-full rounded-full border border-slate-200 bg-slate-50 pl-8 pr-3 text-[13px] outline-none placeholder:text-slate-400 focus:border-slate-300 focus:bg-white"
+          />
+        </label>
       </div>
       <div className="max-h-[calc(75dvh-64px)] overflow-y-auto p-3 sm:max-h-[520px]">
-        <FriendSection title="Friend requests" empty="No pending requests.">
+        <FriendSection title="Follow requests" empty="No pending requests.">
           {incoming.map((person) => (
             <FriendRow key={person.id} person={person} meta={`${person.location.city} · ${person.interests.join(", ")}`}>
               <button onClick={() => acceptFriendRequest(person.id)} className="rounded-md bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white">
@@ -677,9 +1244,12 @@ function FriendsPanel({
           ))}
         </FriendSection>
 
-        <FriendSection title="Your friends" empty="No friends added yet.">
+        <FriendSection title="Following" empty="No connections yet.">
           {friends.map((person) => (
             <FriendRow key={person.id} person={person} meta={`${person.savedEventIds.length + person.bookedEventIds.length} event signals`}>
+              <button onClick={onOpenProfile} className="rounded-md border border-slate-200 p-2 text-slate-600" aria-label={`Message ${person.name}`}>
+                <MessageSquare size={15} />
+              </button>
               <button onClick={() => removeFriend(person.id)} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600">
                 Remove
               </button>
@@ -687,21 +1257,21 @@ function FriendsPanel({
           ))}
         </FriendSection>
 
-        <FriendSection title="People you may know" empty="No new suggestions right now.">
+        <FriendSection title={normalizedSearch ? "Search results" : "People on Evantor AI"} empty={normalizedSearch ? "No real profiles match that search." : "Real profiles will appear here after they sign in."}>
           {suggestions.map((person) => (
             <FriendRow key={person.id} person={person} meta={`${person.location.city} · ${person.interests.join(", ")}`}>
               <button
                 onClick={() => sendFriendRequest(person.id)}
                 className="rounded-md border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800"
               >
-                Add
+                Follow
               </button>
             </FriendRow>
           ))}
         </FriendSection>
 
         {sentFriendRequestIds.length ? (
-          <FriendSection title="Sent requests" empty="">
+          <FriendSection title="Requested" empty="">
             {users
               .filter((person) => sentFriendRequestIds.includes(person.id))
               .map((person) => (
@@ -735,6 +1305,49 @@ function FriendRow({ person, meta, children }: { person: UserProfile; meta: stri
         <p className="truncate text-xs text-slate-500">{meta}</p>
       </div>
       {children}
+    </div>
+  );
+}
+
+function RealAuthDialog({
+  onGoogleLogin,
+  authNotice,
+  onClose
+}: {
+  mode: "login" | "create";
+  setMode: (mode: "login" | "create") => void;
+  users: UserProfile[];
+  activeUser: UserProfile | null;
+  onLogin: (user: UserProfile) => void;
+  onCreate: (formData: FormData) => void;
+  onGoogleLogin: () => void;
+  authNotice: string;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 px-4 backdrop-blur-sm">
+      <div className="panel max-h-[92dvh] w-full max-w-md overflow-hidden rounded-md">
+        <div className="flex items-center justify-between border-b border-slate-200 p-4">
+          <div>
+            <h2 className="text-lg font-semibold">Sign in</h2>
+            <p className="text-sm text-slate-500">Only real Google profiles are supported.</p>
+          </div>
+          <button onClick={onClose} className="rounded-md border border-slate-200 px-3 py-1 text-sm">
+            Close
+          </button>
+        </div>
+        <div className="p-4 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-[#f58529] via-[#dd2a7b] to-[#515bd4] text-xl font-semibold text-white">
+            E
+          </div>
+          <p className="mt-4 text-sm text-slate-600">Sign in with Google to create your profile, follow people, and receive live messages.</p>
+          {authNotice ? <p className="mt-3 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{authNotice}</p> : null}
+          <button onClick={onGoogleLogin} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md bg-slate-950 px-3 py-3 text-sm font-semibold text-white">
+            <LogIn size={16} />
+            Continue with Google
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -777,6 +1390,8 @@ function AuthDialog({
   activeUser,
   onLogin,
   onCreate,
+  onGoogleLogin,
+  authNotice,
   onClose
 }: {
   mode: "login" | "create";
@@ -785,6 +1400,8 @@ function AuthDialog({
   activeUser: UserProfile | null;
   onLogin: (user: UserProfile) => void;
   onCreate: (formData: FormData) => void;
+  onGoogleLogin: () => void;
+  authNotice: string;
   onClose: () => void;
 }) {
   return (
@@ -813,7 +1430,13 @@ function AuthDialog({
 
         {mode === "login" ? (
           <div className="p-4">
-            <p className="text-sm font-medium text-slate-700">Choose a demo account</p>
+            <p className="text-sm font-medium text-slate-700">Sign in with your real account</p>
+            {authNotice ? <p className="mt-2 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{authNotice}</p> : null}
+            <button onClick={onGoogleLogin} className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-slate-950 px-3 py-3 text-sm font-semibold text-white">
+              <LogIn size={16} />
+              Continue with Google
+            </button>
+            {!authNotice ? null : <p className="mt-3 text-xs text-slate-500">Local sample profiles are only shown when Supabase auth is not ready.</p>}
             <div className="mt-3 space-y-2">
               {users.map((user) => (
                 <button
@@ -831,10 +1454,6 @@ function AuthDialog({
                   {activeUser?.id === user.id ? <Check size={18} className="text-teal-700" /> : null}
                 </button>
               ))}
-            </div>
-            <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              <button className="rounded-md border border-slate-200 px-3 py-2 text-sm font-medium">Continue with Google</button>
-              <button className="rounded-md border border-slate-200 px-3 py-2 text-sm font-medium">Continue with Apple</button>
             </div>
           </div>
         ) : (
@@ -898,24 +1517,20 @@ function AuthDialog({
   );
 }
 
-function ChevronSmall() {
-  return <span className="text-slate-400">{">"}</span>;
-}
-
 function Sidebar({
   activeView,
   setActiveView,
   mode
 }: {
   activeView: string;
-  setActiveView: (view: "timeline" | "map" | "tickets" | "analytics" | "chat" | "admin") => void;
+  setActiveView: (view: AppView) => void;
   mode: "customer" | "organizer";
 }) {
   const items = [
     { id: "timeline", label: mode === "customer" ? "Timeline" : "Create", icon: CalendarDays },
     { id: "map", label: "Map", icon: MapPin },
-    { id: "tickets", label: "Tickets", icon: Ticket },
-    { id: "analytics", label: "Analytics", icon: ChartNoAxesCombined },
+    { id: "profile", label: "Profile", icon: UserRound },
+    { id: "mit", label: "MIT Events", icon: CalendarDays },
     { id: "chat", label: "AI Chat", icon: Bot },
     { id: "admin", label: "Admin", icon: ShieldCheck }
   ] as const;
@@ -955,12 +1570,13 @@ function TimelineView({
   query,
   setQuery,
   savedIds,
-  bookedIds,
   onSave,
-  onJoin,
   activeFilters,
   toggleFilter,
   locationNotice,
+  cityEventsLoading,
+  cityEventsError,
+  citySourceCount,
   onUseBrowserLocation,
   onManualLocation,
   users,
@@ -977,12 +1593,13 @@ function TimelineView({
   query: string;
   setQuery: (query: string) => void;
   savedIds: string[];
-  bookedIds: string[];
   onSave: (event: EventItem) => void;
-  onJoin: (event: EventItem) => void;
   activeFilters: TimelineFilter[];
   toggleFilter: (filter: TimelineFilter) => void;
   locationNotice: string;
+  cityEventsLoading: boolean;
+  cityEventsError: string;
+  citySourceCount: number;
   onUseBrowserLocation: () => void;
   onManualLocation: (location: CityLocation) => void;
   users: UserProfile[];
@@ -1092,8 +1709,14 @@ function TimelineView({
               </label>
             </div>
             <p className="mt-2 leading-5 text-xs text-slate-500">
-              Current discovery location: {user.location.label ?? user.location.city}. Nearby + interest matches are ranked first. {locationNotice}
+              Current discovery location: {user.location.label ?? user.location.city}. Real listings are refreshed automatically and AI-ranked by your profile. {locationNotice}
             </p>
+            <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-medium">
+              <span className="rounded-full bg-white px-2 py-1 text-slate-500">
+                {cityEventsLoading ? "Refreshing live sources..." : `${citySourceCount} live source${citySourceCount === 1 ? "" : "s"}`}
+              </span>
+              {cityEventsError ? <span className="rounded-full bg-amber-50 px-2 py-1 text-amber-800">{cityEventsError}</span> : null}
+            </div>
           </div>
         </div>
       </div>
@@ -1121,7 +1744,7 @@ function TimelineView({
               <div className="p-3 sm:p-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
                   <span className="rounded-md bg-teal-50 px-2 py-1 text-teal-800">{event.category}</span>
-                  <span className="rounded-md bg-indigo-50 px-2 py-1 text-indigo-800">{score}% AI match</span>
+                  <span className="rounded-md bg-indigo-50 px-2 py-1 text-indigo-800">AI ranked</span>
                   <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-600">{model}</span>
                 </div>
                 <h2 className="mt-3 text-lg font-semibold text-slate-950 sm:text-xl">{event.title}</h2>
@@ -1137,22 +1760,26 @@ function TimelineView({
                     <CreditCard size={16} /> {displayPrice(event)}
                   </span>
                   <span className="flex items-center gap-2">
-                    <UserRound size={16} /> {event.capacity - event.booked} spots left
+                    <UserRound size={16} /> {event.capacity > 0 ? `${event.capacity - event.booked} spots left` : "Capacity not reported"}
                   </span>
                 </div>
                 <div className="mt-4 flex items-center gap-2 rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900">
                   <Sparkles size={16} className="text-teal-700" />
                   {reason}
                 </div>
-                <div className="mt-3">
-                  <div className="flex justify-between text-xs text-slate-500">
-                    <span>{event.booked.toLocaleString()} booked</span>
-                    <span>{Math.round((event.booked / event.capacity) * 100)}% full</span>
+                {event.capacity > 0 ? (
+                  <div className="mt-3">
+                    <div className="flex justify-between text-xs text-slate-500">
+                      <span>{event.booked.toLocaleString()} booked</span>
+                      <span>{Math.round((event.booked / event.capacity) * 100)}% full</span>
+                    </div>
+                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-full rounded-full bg-teal-700" style={{ width: `${Math.min(100, Math.round((event.booked / event.capacity) * 100))}%` }} />
+                    </div>
                   </div>
-                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-teal-700" style={{ width: `${Math.min(100, Math.round((event.booked / event.capacity) * 100))}%` }} />
-                  </div>
-                </div>
+                ) : (
+                  <p className="mt-3 text-xs text-slate-500">Attendance and capacity numbers are not published by this source.</p>
+                )}
                 {friendsAttending(event.id, users, friendIds).length ? (
                   <p className="mt-2 text-sm text-slate-500">
                     Friends attending: {friendsAttending(event.id, users, friendIds).map((friend) => friend.name).join(", ")}
@@ -1162,18 +1789,20 @@ function TimelineView({
             </button>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-3 sm:px-4">
               <div className="flex items-center gap-4 text-sm text-slate-500">
-                <span>{event.interested.toLocaleString()} interested</span>
-                <span>{event.views.toLocaleString()} views</span>
+                <span>{event.sourceUrl ? "Verified source URL" : "Source URL unavailable"}</span>
+                <span>{event.views > 0 ? `${event.views.toLocaleString()} source views` : "Views not reported"}</span>
               </div>
               <div className="flex gap-2">
                 <button onClick={() => onSave(event)} className="flex min-h-11 items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium shadow-sm hover:-translate-y-0.5 hover:border-rose-200">
                   <Heart size={16} className={savedIds.includes(event.id) ? "fill-rose-600 text-rose-600" : ""} />
                   Save
                 </button>
-                <button onClick={() => onJoin(event)} className="premium-ring flex min-h-11 items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:-translate-y-0.5">
-                  {bookedIds.includes(event.id) ? <Check size={16} /> : <Ticket size={16} />}
-                  {isFreeEvent(event) ? "Join" : "Buy ticket"}
-                </button>
+                {event.sourceUrl ? (
+                  <a href={event.sourceUrl} target="_blank" rel="noreferrer" className="premium-ring flex min-h-11 items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:-translate-y-0.5">
+                    <ExternalLink size={16} />
+                    Official source
+                  </a>
+                ) : null}
               </div>
             </div>
           </article>
@@ -1191,9 +1820,7 @@ function EventDetail({
   similar,
   prediction,
   saved,
-  booked,
   onSave,
-  onJoin,
   onClose
 }: {
   event: EventItem;
@@ -1203,13 +1830,9 @@ function EventDetail({
   similar: Recommendation[];
   prediction: CrowdPrediction;
   saved: boolean;
-  booked: boolean;
   onSave: () => void;
-  onJoin: () => void;
   onClose: () => void;
 }) {
-  const interestScore = rankEvents(user, [event])[0]?.score ?? 70;
-
   return (
     <aside className="space-y-4 lg:sticky lg:top-[82px] lg:h-[calc(100vh-98px)] lg:overflow-y-auto">
       <div className="panel lift overflow-hidden rounded-md">
@@ -1228,7 +1851,7 @@ function EventDetail({
         </div>
         <div className="p-3 sm:p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="rounded bg-teal-50 px-2 py-1 text-xs font-semibold text-teal-800">{interestScore}% interest prediction</span>
+            <span className="rounded bg-teal-50 px-2 py-1 text-xs font-semibold text-teal-800">Live source listing</span>
             <button className="rounded-md border border-slate-200 bg-white p-2 shadow-sm hover:-translate-y-0.5 hover:border-teal-300" aria-label="Share event">
               <Share2 size={16} />
             </button>
@@ -1238,19 +1861,21 @@ function EventDetail({
           <div className="mt-4 space-y-2 text-sm text-slate-700">
             <Info icon={CalendarDays} text={formatDate(event.startsAt)} />
             <Info icon={MapPin} text={`${event.address} · ${formatDistance(distanceKm(user.location, event))}`} />
-            <Info icon={Ticket} text={`${event.capacity - event.booked} remaining of ${event.capacity}`} />
+            <Info icon={Ticket} text={event.capacity > 0 ? `${event.capacity - event.booked} remaining of ${event.capacity}` : "Capacity not reported by source"} />
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-2">
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
             <button onClick={onSave} className="flex min-h-11 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium">
               <Heart size={16} className={saved ? "fill-rose-600 text-rose-600" : ""} />
               Save
             </button>
-            <button onClick={onJoin} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white">
-              {booked ? <Check size={16} /> : <Ticket size={16} />}
-              {isFreeEvent(event) ? "Join" : displayPrice(event)}
-            </button>
+            {event.sourceUrl ? (
+              <a href={event.sourceUrl} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white">
+                <ExternalLink size={16} />
+                Official source
+              </a>
+            ) : null}
           </div>
-          <div className="mt-4 rounded-md bg-slate-50 p-3">
+          {event.capacity > 0 ? <div className="mt-4 rounded-md bg-slate-50 p-3">
             <div className="flex justify-between text-xs text-slate-500">
               <span>Capacity progress</span>
               <span>{Math.round((event.booked / event.capacity) * 100)}%</span>
@@ -1258,7 +1883,7 @@ function EventDetail({
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-white">
               <div className="h-full rounded-full bg-teal-700" style={{ width: `${Math.min(100, Math.round((event.booked / event.capacity) * 100))}%` }} />
             </div>
-          </div>
+          </div> : <p className="mt-4 rounded-md bg-slate-50 p-3 text-sm text-slate-500">This source does not publish capacity, booked, views, or interest counts.</p>}
         </div>
       </div>
 
@@ -1270,7 +1895,7 @@ function EventDetail({
               <h3 className="font-semibold">{organizer.name}</h3>
               {organizer.verified && <ShieldCheck size={16} className="text-teal-700" />}
             </div>
-            <p className="text-sm text-slate-500">{organizer.handle} · {organizerFollowerCount(organizer.id, users).toLocaleString()} followers</p>
+            <p className="text-sm text-slate-500">{organizer.handle} · verified source profile</p>
             <p className="mt-2 text-sm text-slate-600">{organizer.bio}</p>
           </div>
         </div>
@@ -1302,6 +1927,7 @@ function EventDetail({
         </div>
       ) : null}
 
+      {event.capacity > 0 ? (
       <div className="panel lift rounded-md p-4">
         <h3 className="font-semibold">AI Crowd Prediction</h3>
         <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
@@ -1323,23 +1949,12 @@ function EventDetail({
           </ResponsiveContainer>
         </div>
       </div>
-
-      <div className="panel lift rounded-md p-4">
-        <h3 className="font-semibold">Similar events</h3>
-        <div className="mt-3 space-y-3">
-          {similar.map(({ event: item, reason }) => (
-            <div key={item.id} className="flex gap-3">
-              <div className="relative h-14 w-16 shrink-0 overflow-hidden rounded">
-                <Image src={item.image} alt={item.title} fill className="object-cover" sizes="64px" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">{item.title}</p>
-                <p className="line-clamp-1 text-xs text-slate-500">{reason}</p>
-              </div>
-            </div>
-          ))}
+      ) : (
+        <div className="panel lift rounded-md p-4">
+          <h3 className="font-semibold">Crowd data</h3>
+          <p className="mt-2 text-sm text-slate-500">This source does not publish real attendance, capacity, demographic, view, or booking numbers.</p>
         </div>
-      </div>
+      )}
     </aside>
   );
 }
@@ -1348,19 +1963,16 @@ function OrganizerDashboard({
   events,
   totals,
   prediction,
-  assistant
+  assistant,
+  onCreateEvent
 }: {
   events: EventItem[];
   totals: { views: number; clicks: number; joins: number; revenue: number; conversion: string };
   prediction: CrowdPrediction;
   assistant: ReturnType<typeof generateOrganizerAssistant>;
+  onCreateEvent: (formData: FormData) => void;
 }) {
-  const demographic = [
-    { label: "18-24", value: 19 },
-    { label: "25-34", value: 42 },
-    { label: "35-44", value: 25 },
-    { label: "45+", value: 14 }
-  ];
+  const hasSourceAnalytics = totals.views > 0 || totals.clicks > 0 || totals.joins > 0 || totals.revenue > 0;
 
   return (
     <div className="space-y-4">
@@ -1368,14 +1980,78 @@ function OrganizerDashboard({
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 className="text-2xl font-semibold">Organizer command center</h2>
-            <p className="text-sm text-slate-500">Create, manage, forecast, and optimize event performance.</p>
+            <p className="text-sm text-slate-500">Live source management. Analytics stay at zero until a verified source reports them.</p>
           </div>
-          <button className="flex items-center justify-center gap-2 rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white">
+          <button
+            onClick={() => document.getElementById("create-event-form")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            className="flex items-center justify-center gap-2 rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
+          >
             <Plus size={17} />
             Create event
           </button>
         </div>
       </div>
+
+      <form
+        id="create-event-form"
+        className="panel rounded-md p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onCreateEvent(new FormData(event.currentTarget));
+          event.currentTarget.reset();
+        }}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-semibold">Create event</h3>
+            <p className="text-sm text-slate-500">Manual publishing is disabled. Evantor AI only shows live public-source events with real URLs.</p>
+          </div>
+          <button className="hidden rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white sm:block">Publish</button>
+        </div>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <label className="block text-sm font-medium text-slate-700">
+            Event title
+            <input name="title" required placeholder="Community startup night" className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-base outline-none focus:border-teal-700 sm:text-sm" />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Category
+            <select name="category" className="mt-1 h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-base outline-none focus:border-teal-700 sm:text-sm">
+              {categories.filter((item): item is EventCategory => item !== "All").map((item) => (
+                <option key={item}>{item}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            City
+            <input name="city" required placeholder="Melbourne" className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-base outline-none focus:border-teal-700 sm:text-sm" />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Venue / address
+            <input name="address" required placeholder="Main hall" className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-base outline-none focus:border-teal-700 sm:text-sm" />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Date
+            <input name="date" type="date" required className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-base outline-none focus:border-teal-700 sm:text-sm" />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Time
+            <input name="time" type="time" required className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-base outline-none focus:border-teal-700 sm:text-sm" />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Capacity
+            <input name="capacity" type="number" min="1" defaultValue="100" className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-base outline-none focus:border-teal-700 sm:text-sm" />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Price
+            <input name="price" type="number" min="0" step="1" defaultValue="0" className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-base outline-none focus:border-teal-700 sm:text-sm" />
+          </label>
+        </div>
+        <label className="mt-3 block text-sm font-medium text-slate-700">
+          Description
+          <textarea name="description" rows={3} placeholder="Tell people what to expect." className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-base outline-none focus:border-teal-700 sm:text-sm" />
+        </label>
+        <button className="mt-4 w-full rounded-md bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white sm:hidden">Publish event</button>
+      </form>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric label="Total views" value={totals.views.toLocaleString()} />
@@ -1387,33 +2063,26 @@ function OrganizerDashboard({
       <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
         <div className="panel rounded-md p-4">
           <h3 className="font-semibold">Demand forecast</h3>
-          <div className="mt-4 h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={prediction.demandForecast}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="label" />
-                <YAxis />
-                <Tooltip />
-                <Area type="monotone" dataKey="joins" stroke="#0f766e" fill="#ccfbf1" />
-                <Area type="monotone" dataKey="revenue" stroke="#7c3aed" fill="#ede9fe" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {hasSourceAnalytics ? (
+            <div className="mt-4 h-72">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={prediction.demandForecast}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis dataKey="label" />
+                  <YAxis />
+                  <Tooltip />
+                  <Area type="monotone" dataKey="joins" stroke="#0f766e" fill="#ccfbf1" />
+                  <Area type="monotone" dataKey="revenue" stroke="#7c3aed" fill="#ede9fe" />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="mt-4 rounded-md bg-slate-50 p-4 text-sm text-slate-500">No verified source analytics are connected for these events yet.</div>
+          )}
         </div>
         <div className="panel rounded-md p-4">
           <h3 className="font-semibold">Demographics</h3>
-          <div className="mt-4 h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={demographic} dataKey="value" nameKey="label" outerRadius={82} label>
-                  {demographic.map((entry, index) => (
-                    <Cell key={entry.label} fill={chartColors[index % chartColors.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
+          <div className="mt-4 rounded-md bg-slate-50 p-4 text-sm text-slate-500">No real demographic data is available from the connected public sources.</div>
         </div>
       </div>
 
@@ -1428,7 +2097,7 @@ function OrganizerDashboard({
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{event.title}</p>
-                  <p className="text-sm text-slate-500">{event.booked}/{event.capacity} booked · {displayPrice(event)}</p>
+                  <p className="text-sm text-slate-500">{event.capacity > 0 ? `${event.booked}/${event.capacity} booked` : "Capacity not reported"} · {displayPrice(event)}</p>
                 </div>
                 <button className="rounded-md border border-slate-200 p-2" aria-label="Edit event">
                   <Settings size={16} />
@@ -1447,7 +2116,7 @@ function OrganizerDashboard({
             <Suggestion label="Best time" value={assistant.bestTime} />
             <Suggestion label="Suggested price" value={`$${assistant.suggestedPrice}`} />
             <Suggestion label="Marketing text" value={assistant.marketingText} />
-            <Suggestion label="Trust checks" value={`Spam risk ${Math.round(assistant.spamRisk * 100)}%, fake event risk ${Math.round(assistant.fakeEventRisk * 100)}%`} />
+            <Suggestion label="Source checks" value="No verified moderation score is connected yet." />
           </div>
         </div>
       </div>
@@ -1477,25 +2146,308 @@ function MapView({ events, user, setSelectedEventId }: { events: EventItem[]; us
   );
 }
 
-function TicketWallet({ tickets, events, bookedIds }: { tickets: TicketType[]; events: EventItem[]; bookedIds: string[] }) {
-  const walletEvents = events.filter((event) => bookedIds.includes(event.id) || tickets.some((ticket) => ticket.eventId === event.id));
+function MitEventsView({
+  events,
+  loading,
+  error,
+  onRefresh
+}: {
+  events: MitEvent[];
+  loading: boolean;
+  error: string;
+  onRefresh: () => void;
+}) {
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      {walletEvents.map((event) => (
-        <div key={event.id} className="panel rounded-md p-4">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-semibold text-teal-700">{isFreeEvent(event) ? "Joined" : "Ticketed"}</p>
-              <h3 className="mt-1 text-lg font-semibold">{event.title}</h3>
-              <p className="text-sm text-slate-500">{formatDate(event.startsAt)}</p>
+    <div className="space-y-4">
+      <div className="panel rounded-md p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#0095f6]">Melbourne Institute of Technology</p>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight">MIT events</h2>
+            <p className="mt-1 text-sm text-slate-500">Pulled from MIT's Melbourne events page with daily refresh caching.</p>
+          </div>
+          <button onClick={onRefresh} className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            Refresh
+          </button>
+        </div>
+        {error ? <p className="mt-3 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{error}</p> : null}
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        {loading ? (
+          <div className="panel rounded-md p-5 text-sm text-slate-500">Loading MIT events...</div>
+        ) : null}
+        {!loading && events.length === 0 ? (
+          <div className="panel rounded-md p-5 text-sm text-slate-500">No MIT events are available right now.</div>
+        ) : null}
+        {events.map((event) => (
+          <article key={event.id} className="panel lift rounded-md p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{event.location || "Melbourne"}</p>
+                <h3 className="mt-1 text-lg font-semibold text-slate-950">{event.title}</h3>
+                <p className="mt-2 flex items-center gap-2 text-sm text-slate-600">
+                  <CalendarDays size={16} />
+                  {event.date}
+                </p>
+              </div>
+              <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${event.source === "live" ? "bg-blue-50 text-[#0095f6]" : "bg-slate-100 text-slate-500"}`}>
+                {event.source === "live" ? "Live" : "Saved"}
+              </span>
             </div>
-            <div className="flex h-20 w-20 items-center justify-center rounded-md border border-slate-200 bg-slate-50">
-              <QrCode size={42} />
+            <a href={event.url} target="_blank" rel="noreferrer" className="mt-4 inline-flex text-sm font-semibold text-[#0095f6]">
+              View on MIT
+            </a>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ProfileView({
+  user,
+  mode,
+  setMode,
+  events,
+  users,
+  friendIds,
+  messages,
+  savedCount,
+  friendCount,
+  onSaveProfile,
+  onSendFriendMessage,
+  onLogout
+}: {
+  user: UserProfile;
+  mode: "customer" | "organizer";
+  setMode: (mode: "customer" | "organizer") => void;
+  events: EventItem[];
+  users: UserProfile[];
+  friendIds: string[];
+  messages: FriendMessage[];
+  savedCount: number;
+  friendCount: number;
+  onSaveProfile: (formData: FormData) => void;
+  onSendFriendMessage: (friendId: string, text: string) => void;
+  onLogout: () => void;
+}) {
+  const friends = users.filter((person) => friendIds.includes(person.id));
+  const [selectedFriendId, setSelectedFriendId] = useState(friends[0]?.id ?? "");
+  useEffect(() => {
+    if (!selectedFriendId && friends[0]) setSelectedFriendId(friends[0].id);
+  }, [friends, selectedFriendId]);
+  const selectedFriend = friends.find((person) => person.id === selectedFriendId) ?? friends[0];
+  const conversation = selectedFriend
+    ? messages.filter(
+        (message) =>
+          (message.fromId === user.id && message.toId === selectedFriend.id) ||
+          (message.fromId === selectedFriend.id && message.toId === user.id)
+      )
+    : [];
+
+  return (
+    <div className="space-y-4">
+      <div className="panel rounded-md p-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-14 w-14 items-center justify-center rounded-md bg-slate-950 text-lg font-semibold text-white">{user.avatar}</div>
+            <div>
+              <h2 className="text-2xl font-semibold">Profile</h2>
+              <p className="text-sm text-slate-500">Manage your details, app mode, and personal stats.</p>
             </div>
           </div>
-          <p className="mt-4 rounded bg-slate-50 p-3 text-xs text-slate-600">{event.refundPolicy}</p>
+          <div className="rounded-md border border-slate-200 bg-slate-100/70 p-1 shadow-inner">
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                className={`rounded px-3 py-2 text-sm font-semibold ${mode === "customer" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600"}`}
+                onClick={() => setMode("customer")}
+              >
+                Customer
+              </button>
+              <button
+                className={`rounded px-3 py-2 text-sm font-semibold ${mode === "organizer" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600"}`}
+                onClick={() => setMode("organizer")}
+              >
+                Organizer
+              </button>
+            </div>
+          </div>
         </div>
-      ))}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Metric label="Saved events" value={savedCount.toString()} />
+        <Metric label="Friends" value={friendCount.toString()} />
+        <Metric label="Mode" value={mode === "customer" ? "Customer" : "Organizer"} />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[420px_minmax(0,1fr)]">
+        <form
+          className="panel rounded-md p-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSaveProfile(new FormData(event.currentTarget));
+          }}
+        >
+          <h3 className="font-semibold">Personal details</h3>
+          <div className="mt-4 space-y-3">
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Name</span>
+              <input name="name" defaultValue={user.name} className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-sm outline-none focus:border-teal-700" />
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</span>
+              <input name="email" type="email" defaultValue={user.email} className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-sm outline-none focus:border-teal-700" />
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">City</span>
+              <input name="city" defaultValue={user.location.label ?? user.location.city} className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-sm outline-none focus:border-teal-700" />
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Budget</span>
+              <select name="budget" defaultValue={user.budget} className="mt-1 h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-700">
+                {["Free", "Under $30", "Under $100", "Premium"].map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="mt-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Interests</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {onboardingCategories.map((item) => (
+                <label key={item} className="cursor-pointer">
+                  <input name="interests" value={item} type="checkbox" defaultChecked={user.interests.includes(item)} className="peer sr-only" />
+                  <span className="block rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 peer-checked:border-slate-950 peer-checked:bg-slate-950 peer-checked:text-white">
+                    {item}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <button className="mt-5 w-full rounded-md bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white">Save profile</button>
+        </form>
+
+        <div className="space-y-4">
+          <FriendChat
+            user={user}
+            friends={friends}
+            selectedFriend={selectedFriend}
+            selectedFriendId={selectedFriend?.id ?? ""}
+            setSelectedFriendId={setSelectedFriendId}
+            conversation={conversation}
+            onSend={onSendFriendMessage}
+          />
+          <div className="panel rounded-md p-4">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-semibold">Account summary</h3>
+              <button onClick={onLogout} className="flex items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white">
+                <LogIn size={16} />
+                Logout
+              </button>
+            </div>
+            <div className="mt-3 grid gap-3 text-sm text-slate-600 sm:grid-cols-2">
+              <Info icon={MapPin} text={user.location.label ?? user.location.city} />
+              <Info icon={UserRound} text={user.ageRange} />
+              <Info icon={Ticket} text={user.budget} />
+              <Info icon={Sparkles} text={`${user.interests.join(", ")} interests`} />
+            </div>
+          </div>
+          <CustomerAnalytics user={user} events={events} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FriendChat({
+  user,
+  friends,
+  selectedFriend,
+  selectedFriendId,
+  setSelectedFriendId,
+  conversation,
+  onSend
+}: {
+  user: UserProfile;
+  friends: UserProfile[];
+  selectedFriend?: UserProfile;
+  selectedFriendId: string;
+  setSelectedFriendId: (id: string) => void;
+  conversation: FriendMessage[];
+  onSend: (friendId: string, text: string) => void;
+}) {
+  const [message, setMessage] = useState("");
+
+  function submit() {
+    if (!selectedFriendId) return;
+    onSend(selectedFriendId, message);
+    setMessage("");
+  }
+
+  return (
+    <div className="panel rounded-md">
+      <div className="border-b border-slate-100 p-4">
+        <h3 className="flex items-center gap-2 font-semibold">
+          <MessageSquare size={18} />
+          Friend chat
+        </h3>
+        <p className="text-sm text-slate-500">Messages are saved on this device and appear when either profile is active.</p>
+      </div>
+      {friends.length ? (
+        <>
+          <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-slate-100 p-3">
+            {friends.map((friend) => (
+              <button
+                key={friend.id}
+                onClick={() => setSelectedFriendId(friend.id)}
+                className={`flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium ${
+                  selectedFriendId === friend.id ? "border-slate-950 bg-slate-950 text-white" : "border-slate-200 bg-white text-slate-600"
+                }`}
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded bg-white/15 text-xs">{friend.avatar}</span>
+                {friend.name}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-[220px] space-y-2 p-4">
+            {conversation.length ? (
+              conversation.map((item) => {
+                const mine = item.fromId === user.id;
+                return (
+                  <div key={item.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                    <div className={`max-w-[82%] rounded-md px-3 py-2 text-sm ${mine ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-800"}`}>
+                      <p>{item.text}</p>
+                      <p className={`mt-1 text-[10px] ${mine ? "text-slate-300" : "text-slate-400"}`}>{new Date(item.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="flex min-h-[180px] items-center justify-center rounded-md bg-slate-50 p-4 text-center text-sm text-slate-500">
+                {selectedFriend ? `Start a chat with ${selectedFriend.name}.` : "Choose a friend to start chatting."}
+              </div>
+            )}
+          </div>
+          <div className="flex gap-2 border-t border-slate-100 p-4">
+            <input
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") submit();
+              }}
+              placeholder={selectedFriend ? `Message ${selectedFriend.name}` : "Message a friend"}
+              className="h-11 flex-1 rounded-md border border-slate-200 px-3 text-base outline-none focus:border-teal-700 sm:text-sm"
+            />
+            <button onClick={submit} className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white">
+              Send
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="p-4 text-sm text-slate-500">Add friends first, then chats will show here.</div>
+      )}
     </div>
   );
 }
@@ -1558,8 +2510,8 @@ function Chatbot({
 }) {
   const prompts =
     mode === "customer"
-      ? ["How much is Guns N' Roses?", "Where are saved events?", "Show my tickets", "When is Melbourne Cup?"]
-      : ["How do I create an event?", "How should I price my event?", "Best time to host tech event", "Predict attendance"];
+      ? ["Basketball tournaments in Sydney?", "Music events in Auckland", "What's on in Brisbane this weekend?", "Free events near me"]
+      : ["How do live sources work?", "Best time to host tech event", "Predict attendance", "How should I price an event?"];
 
   return (
     <div className="panel rounded-md">
@@ -1593,7 +2545,7 @@ function Chatbot({
             if (event.key === "Enter") send();
           }}
           className="h-11 flex-1 rounded-md border border-slate-200 px-3 text-sm outline-none focus:border-teal-700"
-          placeholder="Ask for events, cheap tickets, forecasts, pricing, or marketing ideas"
+          placeholder="Ask for events, live sources, forecasts, pricing, or marketing ideas"
         />
         <button onClick={() => send()} disabled={loading} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">
           {loading ? "..." : "Send"}
@@ -1607,7 +2559,7 @@ function AdminPanel({ events, organizers }: { events: EventItem[]; organizers: O
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <Metric label="Users" value="42,810" />
+        <Metric label="Users" value="0" />
         <Metric label="Events" value={events.length.toString()} />
         <Metric label="Organizers" value={organizers.length.toString()} />
       </div>
@@ -1618,7 +2570,7 @@ function AdminPanel({ events, organizers }: { events: EventItem[]; organizers: O
             <div key={event.id} className="flex items-center justify-between gap-3 py-3">
               <div>
                 <p className="font-medium">{event.title}</p>
-                <p className="text-sm text-slate-500">Spam risk {index + 2}% · fake event risk {index + 1}% · visibility {event.visibility}</p>
+                <p className="text-sm text-slate-500">Source: {event.sourceUrl ? "verified URL" : "not reported"} · visibility {event.visibility}</p>
               </div>
               <button className="rounded-md border border-slate-200 px-3 py-2 text-sm">Review</button>
             </div>
@@ -1670,12 +2622,159 @@ function isWeekend(value: string) {
   return day === 0 || day === 6;
 }
 
+function profileFromAuthUser(authUser: { id: string; email?: string; user_metadata?: Record<string, unknown> }) {
+  const name = String(authUser.user_metadata?.full_name || authUser.user_metadata?.name || authUser.email?.split("@")[0] || "New User");
+  return {
+    id: authUser.id,
+    name,
+    email: authUser.email ?? `${authUser.id}@example.com`,
+    avatar: initials(name),
+    city: "Melbourne",
+    lat: -37.8136,
+    lng: 144.9631,
+    interests: ["Music", "Tech"],
+    budget: "Under $100",
+    mode: "customer"
+  };
+}
+
+function profileRowToUser(row: {
+  id: string;
+  name: string;
+  email: string;
+  avatar: string;
+  city: string;
+  lat: number;
+  lng: number;
+  interests: EventCategory[];
+  budget: UserProfile["budget"];
+}): UserProfile {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    avatar: row.avatar,
+    location: { city: row.city, lat: row.lat, lng: row.lng },
+    interests: row.interests ?? ["Music"],
+    ageRange: "25-34",
+    budget: row.budget ?? "Under $100",
+    eventTypePreferences: ["live", "recommended"],
+    followingOrganizerIds: [],
+    friendIds: [],
+    savedEventIds: [],
+    bookedEventIds: [],
+    searchHistory: []
+  };
+}
+
+function eventRowToEvent(row: {
+  id: string;
+  organizer_id: string;
+  title: string;
+  description: string;
+  image: string;
+  category: EventCategory;
+  tags: string[];
+  starts_at: string;
+  ends_at: string;
+  city: string;
+  address: string;
+  lat: number;
+  lng: number;
+  price: number;
+  capacity: number;
+  booked: number;
+  interested: number;
+  views: number;
+  clicks: number;
+  visibility: "public" | "private";
+  refund_policy: string;
+}): EventItem {
+  return {
+    id: row.id,
+    organizerId: row.organizer_id,
+    title: row.title,
+    description: row.description,
+    image: row.image,
+    category: row.category,
+    tags: row.tags ?? [],
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    city: row.city,
+    address: row.address,
+    lat: row.lat,
+    lng: row.lng,
+    price: Number(row.price),
+    capacity: row.capacity,
+    booked: row.booked,
+    interested: row.interested,
+    views: row.views,
+    clicks: row.clicks,
+    visibility: row.visibility,
+    refundPolicy: row.refund_policy,
+    comments: []
+  };
+}
+
 function friendsAttending(eventId: string, users: UserProfile[], friendIds: string[]) {
   return users.filter((user) => friendIds.includes(user.id) && (user.bookedEventIds.includes(eventId) || user.savedEventIds.includes(eventId)));
 }
 
 function organizerFollowerCount(organizerId: string, users: UserProfile[]) {
   return users.filter((user) => user.followingOrganizerIds.includes(organizerId)).length;
+}
+
+function organizerIdForUser(userId: string) {
+  return `org_user_${userId}`;
+}
+
+function imageForCategory(category: EventCategory) {
+  const images: Record<EventCategory, string> = {
+    Music: "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?auto=format&fit=crop&w=1200&q=80",
+    Tech: "https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=1200&q=80",
+    Sports: "https://images.unsplash.com/photo-1579952363873-27f3bade9f55?auto=format&fit=crop&w=1200&q=80",
+    Food: "https://images.unsplash.com/photo-1553621042-f6e147245754?auto=format&fit=crop&w=1200&q=80",
+    Arts: "https://images.unsplash.com/photo-1547826039-bfc35e0f1ea8?auto=format&fit=crop&w=1200&q=80",
+    Business: "https://images.unsplash.com/photo-1556761175-b413da4baf72?auto=format&fit=crop&w=1200&q=80",
+    Wellness: "https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=1200&q=80",
+    Community: "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=1200&q=80"
+  };
+  return images[category];
+}
+
+function fallbackMitEvents(events: EventItem[]): MitEvent[] {
+  return events
+    .filter((event) => event.organizerId === "org_mit_melbourne" || event.tags.some((tag) => tag.toLowerCase() === "mit"))
+    .map((event) => ({
+      id: event.id,
+      title: event.title.replace(/^MIT\s+/i, ""),
+      date: formatDate(event.startsAt),
+      location: event.city,
+      url: event.sourceUrl ?? "https://www.mit.edu.au/events/UpcomingEventsMelbourne",
+      source: "fallback" as const
+    }));
+}
+
+function searchLocalRecommendations(query: string, user: UserProfile, pool: EventItem[]) {
+  const words = query.toLowerCase().split(/\s+/).filter((word) => word.length > 2);
+  return rankEvents(user, pool)
+    .filter(({ event }) => {
+      const text = `${event.title} ${event.description} ${event.category} ${event.tags.join(" ")}`.toLowerCase();
+      return words.length === 0 || words.some((word) => text.includes(word));
+    })
+    .sort((a, b) => localSearchScore(b.event, words) - localSearchScore(a.event, words));
+}
+
+function localSearchScore(event: EventItem, words: string[]) {
+  const title = event.title.toLowerCase();
+  const tags = event.tags.join(" ").toLowerCase();
+  const description = event.description.toLowerCase();
+  return words.reduce((score, word) => {
+    if (title.includes(word)) return score + 5;
+    if (tags.includes(word)) return score + 4;
+    if (description.includes(word)) return score + 2;
+    return score;
+  }, 0);
 }
 
 function buildNotifications(
@@ -1690,9 +2789,8 @@ function buildNotifications(
   const savedSoon = events
     .filter((event) => user.savedEventIds.includes(event.id) || user.bookedEventIds.includes(event.id))
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())[0];
-  const lowCapacity = events.find((event) => event.capacity - event.booked < event.capacity * 0.18);
+  const lowCapacity = events.find((event) => event.capacity > 0 && event.capacity - event.booked < event.capacity * 0.18);
   const friendActivity = events.find((event) => friendsAttending(event.id, users, friendIds).length > 0);
-  const majorMelbourne = events.find((event) => event.id === "evt_gnr_marvel_2026");
 
   return [
     top
@@ -1718,15 +2816,15 @@ function buildNotifications(
           id: `reminder-${savedSoon.id}`,
           type: "reminder",
           title: "Upcoming saved or booked event",
-          body: `${savedSoon.title} is on ${formatDate(savedSoon.startsAt)}. Check your ticket wallet or saved list.`,
+          body: `${savedSoon.title} is on ${formatDate(savedSoon.startsAt)}. Check your saved list or the official source.`,
           time: "18 min ago"
         }
       : null,
     lowCapacity
       ? {
-          id: `ticket-${lowCapacity.id}`,
-          type: "ticket",
-          title: "Limited spots left",
+          id: `availability-${lowCapacity.id}`,
+          type: "availability",
+          title: "Limited availability",
           body: `${lowCapacity.title} has ${Math.max(0, lowCapacity.capacity - lowCapacity.booked).toLocaleString()} spots left.`,
           time: "31 min ago"
         }
@@ -1740,29 +2838,6 @@ function buildNotifications(
           time: "1 hr ago"
         }
       : null,
-    majorMelbourne
-      ? {
-          id: "price-gnr",
-          type: "ticket",
-          title: "Major event ticket update",
-          body: `${majorMelbourne.title} is listed as ${displayPrice(majorMelbourne)} at ${majorMelbourne.address}.`,
-          time: "2 hrs ago"
-        }
-      : null,
-    {
-      id: "organizer-analytics",
-      type: "organizer",
-      title: "Organizer analytics ready",
-      body: "Your dashboard has updated crowd prediction, conversion, revenue, and demographic breakdowns.",
-      time: "Today"
-    },
-    {
-      id: "trust-admin",
-      type: "admin",
-      title: "Trust queue clean",
-      body: "No high-risk fake-event or spam alerts need urgent review right now.",
-      time: "Today"
-    }
   ].filter((notification): notification is AppNotification => Boolean(notification));
 }
 

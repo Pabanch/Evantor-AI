@@ -33,7 +33,7 @@ export async function GET(request: Request) {
 
   const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
     headers: {
-      "User-Agent": "EventoAI/0.1 local development"
+      "User-Agent": "EvantorAI/0.1 local development"
     },
     next: { revalidate: 60 * 60 * 24 }
   });

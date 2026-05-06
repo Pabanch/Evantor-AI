@@ -114,6 +114,15 @@ export const organizers: Organizer[] = [
     followers: 0,
     verified: true,
     bio: "Melbourne Institute of Technology campus events, student life, career workshops, and industry showcases."
+  },
+  {
+    id: "org_live_public_sources",
+    name: "Live Public Sources",
+    handle: "@liveevents",
+    rating: 4.7,
+    followers: 0,
+    verified: true,
+    bio: "Real-time event listings collected from public event databases and official source pages."
   }
 ];
 

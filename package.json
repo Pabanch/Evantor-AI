@@ -9,12 +9,13 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.105.1",
+    "lucide-react": "latest",
     "next": "latest",
+    "qrcode": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "lucide-react": "latest",
-    "recharts": "latest",
-    "qrcode": "latest"
+    "recharts": "latest"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "latest",

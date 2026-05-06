@@ -1,21 +1,33 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f6f7f4;
-  --foreground: #121417;
-  --muted: #667085;
-  --line: #dde3df;
+  --background: #fafafa;
+  --foreground: #000000;
+  --muted: #737373;
+  --line: #dbdbdb;
   --panel: #ffffff;
-  --ink: #172033;
-  --accent: #0f766e;
-  --accent-2: #b42318;
-  --accent-3: #4f46e5;
+  --ink: #000000;
+  --accent: #0095f6;
+  --accent-2: #ed4956;
+  --accent-3: #c13584;
+}
+
+:root.dark {
+  --background: #000000;
+  --foreground: #f8fafc;
+  --muted: #a1a1aa;
+  --line: #202020;
+  --panel: #050505;
+  --ink: #ffffff;
+  --accent: #38bdf8;
+  --accent-2: #fb7185;
+  --accent-3: #e879f9;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: "Geist", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: "Geist Mono", "Geist Mono Fallback", ui-monospace, monospace;
 }
 
@@ -34,10 +46,7 @@ html {
 body {
   margin: 0;
   min-height: 100dvh;
-  background:
-    radial-gradient(circle at top left, rgba(15, 118, 110, 0.12), transparent 360px),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.85), transparent 460px),
-    var(--background);
+  background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
   text-rendering: optimizeLegibility;
@@ -46,7 +55,7 @@ body {
 }
 
 ::selection {
-  background: rgba(15, 118, 110, 0.18);
+  background: rgba(0, 149, 246, 0.18);
 }
 
 button,
@@ -78,8 +87,13 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid rgba(15, 118, 110, 0.45);
+  outline: 2px solid rgba(0, 149, 246, 0.45);
   outline-offset: 2px;
+}
+
+.dark body {
+  background: #000000;
+  color: #f8fafc;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -93,10 +107,8 @@ select:focus-visible {
 
 .panel {
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.8) inset,
-    0 18px 48px rgba(15, 23, 42, 0.07);
+  background: var(--panel);
+  box-shadow: none;
 }
 
 .soft-panel {
@@ -107,8 +119,8 @@ select:focus-visible {
 
 .premium-ring {
   box-shadow:
-    0 0 0 1px rgba(15, 118, 110, 0.16),
-    0 18px 48px rgba(15, 118, 110, 0.12);
+    0 0 0 1px rgba(219, 219, 219, 1),
+    0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .lift {
@@ -120,9 +132,110 @@ select:focus-visible {
 
 .lift:hover {
   transform: translateY(-2px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+}
+
+.dark .panel,
+.dark .soft-panel {
+  border-color: #202020;
+  background: #050505;
+  box-shadow: none;
+}
+
+.dark .premium-ring {
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.8) inset,
-    0 22px 56px rgba(15, 23, 42, 0.11);
+    0 0 0 1px rgba(64, 64, 64, 1),
+    0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.dark .lift:hover {
+  box-shadow: 0 2px 14px rgba(255, 255, 255, 0.08);
+}
+
+.dark .bg-white,
+.dark .bg-white\/95,
+.dark .bg-white\/90,
+.dark .bg-white\/80,
+.dark .bg-white\/70,
+.dark .bg-slate-50,
+.dark .bg-slate-50\/80,
+.dark .bg-slate-100,
+.dark .bg-slate-100\/80,
+.dark .bg-teal-50,
+.dark .bg-indigo-50,
+.dark .bg-amber-50,
+.dark .bg-rose-50,
+.dark .bg-blue-50,
+.dark .bg-violet-50 {
+  background-color: #050505 !important;
+}
+
+.dark .bg-slate-900,
+.dark .bg-slate-950 {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+
+.dark .text-slate-950,
+.dark .text-slate-900,
+.dark .text-slate-800,
+.dark .text-slate-700,
+.dark .text-black {
+  color: #f8fafc !important;
+}
+
+.dark .text-slate-600,
+.dark .text-slate-500,
+.dark .text-slate-400,
+.dark .text-teal-800,
+.dark .text-teal-900,
+.dark .text-indigo-800,
+.dark .text-amber-800,
+.dark .text-violet-700 {
+  color: #a1a1aa !important;
+}
+
+.dark .border-slate-100,
+.dark .border-slate-200,
+.dark .border-slate-300,
+.dark .border-teal-300,
+.dark .border-teal-700 {
+  border-color: #202020 !important;
+}
+
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: #000000 !important;
+  border-color: #262626 !important;
+  color: #f8fafc !important;
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #71717a !important;
+}
+
+.dark button,
+.dark a {
+  color: inherit;
+}
+
+.dark .shadow-sm,
+.dark .shadow,
+.dark .shadow-md,
+.dark .shadow-lg {
+  box-shadow: none !important;
+}
+
+.dark .from-slate-950\/60,
+.dark .from-slate-950\/70 {
+  --tw-gradient-from: rgb(0 0 0 / 0.82) var(--tw-gradient-from-position) !important;
+  --tw-gradient-to: rgb(0 0 0 / 0) var(--tw-gradient-to-position) !important;
+}
+
+.dark .bg-\[\#d9eee8\] {
+  background-color: #000000 !important;
 }
 
 @media (min-width: 640px) {

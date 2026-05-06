@@ -1,20 +1,25 @@
-import { currentUser, demoUsers, events, organizers, tickets } from "@/lib/data";
-import { predictCrowd, rankEvents, similarEvents } from "@/lib/ai";
 import { EventPlatform } from "@/components/event-platform";
+import { currentUser, organizers } from "@/lib/data";
+import type { CrowdPrediction } from "@/lib/types";
 
 export default function Home() {
-  const recommendations = rankEvents();
-  const featured = recommendations[0]?.event ?? events[0];
+  const emptyPrediction: CrowdPrediction = {
+    expectedAttendance: 0,
+    peakArrivalTime: "Not reported by source",
+    noShowProbability: 0,
+    selloutProbability: 0,
+    demandForecast: [],
+    heatmap: []
+  };
 
   return (
     <EventPlatform
       user={currentUser}
-      users={demoUsers}
-      events={events}
+      users={[]}
+      events={[]}
       organizers={organizers}
-      similar={similarEvents(featured.id)}
-      prediction={predictCrowd(featured)}
-      tickets={tickets}
+      similar={[]}
+      prediction={emptyPrediction}
     />
   );
 }
