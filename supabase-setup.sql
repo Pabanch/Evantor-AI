@@ -99,9 +99,10 @@ using (auth.uid() = id)
 with check (auth.uid() = id);
 
 drop policy if exists "Events are visible to logged in users" on public.events;
-create policy "Events are visible to logged in users"
+drop policy if exists "Public events are visible" on public.events;
+create policy "Public events are visible"
 on public.events for select
-to authenticated
+to anon, authenticated
 using (visibility = 'public');
 
 drop policy if exists "Users can create events" on public.events;

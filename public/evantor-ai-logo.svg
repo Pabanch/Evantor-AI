@@ -1,40 +1,16 @@
 <svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="evantorBg" x1="88" y1="54" x2="430" y2="458" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#F58529"/>
-      <stop offset="0.28" stop-color="#FEDA77"/>
-      <stop offset="0.52" stop-color="#DD2A7B"/>
-      <stop offset="0.78" stop-color="#8134AF"/>
-      <stop offset="1" stop-color="#515BD4"/>
-    </linearGradient>
-    <radialGradient id="evantorGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(170 120) rotate(52) scale(360)">
-      <stop stop-color="#FFFFFF" stop-opacity="0.85"/>
-      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.12"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    <radialGradient id="bg" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(180 124) rotate(45) scale(480)">
+      <stop stop-color="#FEDA75"/>
+      <stop offset="0.22" stop-color="#FA7E1E"/>
+      <stop offset="0.52" stop-color="#D62976"/>
+      <stop offset="0.78" stop-color="#962FBF"/>
+      <stop offset="1" stop-color="#4F5BD5"/>
     </radialGradient>
-    <filter id="softShadow" x="40" y="40" width="432" height="432" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="22" stdDeviation="22" flood-color="#5B21B6" flood-opacity="0.22"/>
-    </filter>
   </defs>
-
-  <rect x="56" y="56" width="400" height="400" rx="108" fill="url(#evantorBg)" filter="url(#softShadow)"/>
-  <rect x="56" y="56" width="400" height="400" rx="108" fill="url(#evantorGlow)"/>
-  <rect x="88" y="88" width="336" height="336" rx="86" stroke="white" stroke-opacity="0.72" stroke-width="18"/>
-
-  <path d="M164 270C190 231 222 212 256 212C290 212 322 231 348 270" stroke="white" stroke-width="18" stroke-linecap="round"/>
-  <path d="M188 302C208 323 230 334 256 334C282 334 304 323 324 302" stroke="white" stroke-width="18" stroke-linecap="round"/>
-
-  <path d="M216 174H302" stroke="white" stroke-width="26" stroke-linecap="round"/>
-  <path d="M212 250H286" stroke="white" stroke-width="26" stroke-linecap="round"/>
-  <path d="M216 326H306" stroke="white" stroke-width="26" stroke-linecap="round"/>
-  <path d="M204 174V326" stroke="white" stroke-width="26" stroke-linecap="round"/>
-
-  <path d="M145 155V121L177 114V147" stroke="white" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="139" cy="167" r="16" fill="white"/>
-  <circle cx="171" cy="159" r="16" fill="white"/>
-
-  <path d="M366 145C350 144 338 132 337 116C346 124 360 125 371 118C370 132 377 143 390 150C382 153 374 150 366 145Z" fill="white" fill-opacity="0.95"/>
-  <path d="M121 344L137 350L144 366L151 350L167 344L151 338L144 322L137 338L121 344Z" fill="white"/>
-  <path d="M350 362C363 343 383 343 396 362" stroke="white" stroke-width="14" stroke-linecap="round"/>
-  <path d="M353 378H393" stroke="white" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="256" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="164" stroke="white" stroke-width="32"/>
+  <circle cx="256" cy="256" r="96" stroke="white" stroke-width="32"/>
+  <circle cx="256" cy="256" r="32" stroke="white" stroke-width="32"/>
+  <circle cx="376" cy="142" r="30" fill="white"/>
 </svg>

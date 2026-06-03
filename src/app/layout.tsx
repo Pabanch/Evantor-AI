@@ -3,12 +3,15 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Evantor AI",
-  description: "Real-time AI event discovery for culture, music, food, celebration, and community.",
+  description: "Real-time event discovery for culture, music, food, celebration, and community.",
   applicationName: "Evantor AI",
   icons: {
-    icon: "/evantor-ai-icon.svg",
-    shortcut: "/evantor-ai-icon.svg",
-    apple: "/evantor-ai-icon.svg"
+    icon: [
+      { url: "/favicon.ico", sizes: "32x32" },
+      { url: "/evento-icon.png", type: "image/png", sizes: "192x192" }
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/apple-icon.png"
   },
   appleWebApp: {
     capable: true,

@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Evantor AI Impact Video Slides</title>
+    <style>
+      :root {
+        --ink: #f8fbff;
+        --muted: #a7b7d4;
+        --blue: #0095f6;
+        --cyan: #38bdf8;
+        --teal: #14b8a6;
+        --violet: #8b5cf6;
+        --rose: #fb7185;
+        --amber: #fbbf24;
+        --green: #22c55e;
+        --panel: rgba(255, 255, 255, 0.095);
+        --line: rgba(255, 255, 255, 0.18);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 3840px;
+        height: 2160px;
+        margin: 0;
+        overflow: hidden;
+        background: #020617;
+        color: var(--ink);
+        font-family: Arial, Helvetica, sans-serif;
+      }
+
+      .slide {
+        position: relative;
+        width: 3840px;
+        height: 2160px;
+        overflow: hidden;
+        padding: 150px 180px;
+        background:
+          radial-gradient(circle at 14% 12%, rgba(0, 149, 246, 0.36), transparent 26%),
+          radial-gradient(circle at 84% 20%, rgba(20, 184, 166, 0.26), transparent 26%),
+          radial-gradient(circle at 56% 88%, rgba(139, 92, 246, 0.28), transparent 30%),
+          linear-gradient(135deg, #030712 0%, #06101f 38%, #020617 100%);
+      }
+
+      .slide::before {
+        content: "";
+        position: absolute;
+        inset: -160px;
+        background-image:
+          linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px);
+        background-size: 96px 96px;
+        mask-image: radial-gradient(circle at 50% 45%, black, transparent 78%);
+      }
+
+      .slide::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, rgba(2, 6, 23, 0.92), rgba(2, 6, 23, 0.1) 42%, rgba(2, 6, 23, 0.62));
+        pointer-events: none;
+      }
+
+      .content {
+        position: relative;
+        z-index: 2;
+        height: 100%;
+      }
+
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 34px;
+      }
+
+      .brand img {
+        width: 132px;
+        height: 132px;
+        object-fit: contain;
+        filter: drop-shadow(0 28px 60px rgba(0, 149, 246, 0.38));
+      }
+
+      .brand-name {
+        font-size: 70px;
+        font-weight: 900;
+        letter-spacing: 0;
+      }
+
+      .tag {
+        border: 1px solid rgba(255,255,255,0.22);
+        background: rgba(255,255,255,0.08);
+        border-radius: 999px;
+        padding: 24px 34px;
+        color: #dbeafe;
+        font-size: 34px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+        gap: 110px;
+        align-items: center;
+        height: calc(100% - 150px);
+      }
+
+      .kicker {
+        color: var(--cyan);
+        font-size: 46px;
+        font-weight: 900;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 34px 0 0;
+        font-size: 178px;
+        line-height: 0.93;
+        font-weight: 950;
+        letter-spacing: -4px;
+      }
+
+      .lead {
+        max-width: 1320px;
+        margin-top: 54px;
+        color: #d9e8ff;
+        font-size: 58px;
+        line-height: 1.18;
+        font-weight: 500;
+      }
+
+      .pill-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 22px;
+        margin-top: 62px;
+      }
+
+      .pill {
+        border: 1px solid rgba(255,255,255,0.24);
+        background: rgba(255,255,255,0.1);
+        border-radius: 18px;
+        padding: 21px 28px;
+        font-size: 35px;
+        font-weight: 800;
+      }
+
+      .phone {
+        position: relative;
+        width: 820px;
+        height: 1510px;
+        margin-left: auto;
+        border: 9px solid rgba(255,255,255,0.78);
+        border-radius: 82px;
+        background: linear-gradient(180deg, #f8fbff, #e9f2ff);
+        box-shadow: 0 70px 170px rgba(0,0,0,0.55), 0 0 0 22px rgba(255,255,255,0.05);
+        overflow: hidden;
+      }
+
+      .phone.dark {
+        background: #050816;
+      }
+
+      .notch {
+        position: absolute;
+        left: 50%;
+        top: 28px;
+        width: 250px;
+        height: 46px;
+        transform: translateX(-50%);
+        border-radius: 999px;
+        background: #030712;
+        z-index: 3;
+      }
+
+      .screen {
+        padding: 105px 48px 48px;
+      }
+
+      .app-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        color: #06101f;
+      }
+
+      .dark .app-head {
+        color: white;
+      }
+
+      .app-title {
+        font-size: 45px;
+        font-weight: 900;
+      }
+
+      .bubble {
+        width: 70px;
+        height: 70px;
+        border-radius: 20px;
+        background: linear-gradient(135deg, var(--blue), var(--teal));
+      }
+
+      .event-card {
+        margin-top: 40px;
+        border-radius: 36px;
+        padding: 34px;
+        background: white;
+        color: #06101f;
+        box-shadow: 0 24px 70px rgba(15,23,42,0.16);
+      }
+
+      .dark .event-card {
+        background: rgba(255,255,255,0.1);
+        color: white;
+        border: 1px solid rgba(255,255,255,0.14);
+      }
+
+      .event-img {
+        height: 235px;
+        border-radius: 28px;
+        background:
+          radial-gradient(circle at 25% 18%, rgba(255,255,255,0.95), transparent 14%),
+          linear-gradient(135deg, var(--blue), var(--violet));
+      }
+
+      .event-title {
+        margin-top: 28px;
+        font-size: 45px;
+        font-weight: 900;
+        line-height: 1.03;
+      }
+
+      .event-meta {
+        margin-top: 20px;
+        color: #617089;
+        font-size: 29px;
+        line-height: 1.3;
+      }
+
+      .dark .event-meta {
+        color: #cbd5e1;
+      }
+
+      .match {
+        margin-top: 26px;
+        height: 22px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: #dbeafe;
+      }
+
+      .match div {
+        height: 100%;
+        width: 88%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, var(--blue), var(--teal));
+      }
+
+      .dashboard {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0,1fr));
+        gap: 34px;
+      }
+
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 42px;
+        background: rgba(255,255,255,0.105);
+        box-shadow: 0 45px 140px rgba(0,0,0,0.32);
+        backdrop-filter: blur(16px);
+        padding: 44px;
+      }
+
+      .panel.large {
+        grid-column: span 2;
+      }
+
+      .panel-title {
+        color: white;
+        font-size: 42px;
+        font-weight: 900;
+      }
+
+      .panel-sub {
+        margin-top: 14px;
+        color: var(--muted);
+        font-size: 28px;
+      }
+
+      .metric {
+        margin-top: 34px;
+        font-size: 94px;
+        font-weight: 950;
+        color: white;
+      }
+
+      .chart {
+        display: flex;
+        align-items: end;
+        gap: 28px;
+        height: 340px;
+        margin-top: 42px;
+      }
+
+      .bar {
+        flex: 1;
+        border-radius: 22px 22px 0 0;
+        background: linear-gradient(180deg, var(--cyan), var(--blue));
+      }
+
+      .bar:nth-child(2) { height: 72%; background: linear-gradient(180deg, var(--teal), #047857); }
+      .bar:nth-child(3) { height: 48%; background: linear-gradient(180deg, var(--violet), #5b21b6); }
+      .bar:nth-child(4) { height: 88%; background: linear-gradient(180deg, var(--amber), #d97706); }
+      .bar:nth-child(5) { height: 62%; background: linear-gradient(180deg, var(--rose), #be123c); }
+
+      .map {
+        position: relative;
+        height: 620px;
+        border-radius: 44px;
+        overflow: hidden;
+        background:
+          linear-gradient(rgba(255,255,255,0.08) 2px, transparent 2px),
+          linear-gradient(90deg, rgba(255,255,255,0.08) 2px, transparent 2px),
+          linear-gradient(135deg, #042f2e, #0f172a);
+        background-size: 86px 86px;
+      }
+
+      .pin {
+        position: absolute;
+        width: 58px;
+        height: 58px;
+        border: 8px solid white;
+        border-radius: 50% 50% 50% 0;
+        background: var(--blue);
+        transform: rotate(-45deg);
+      }
+
+      .pin.one { left: 22%; top: 25%; }
+      .pin.two { left: 58%; top: 44%; background: var(--teal); }
+      .pin.three { left: 74%; top: 22%; background: var(--violet); }
+
+      .chat {
+        display: grid;
+        gap: 26px;
+        margin-top: 52px;
+      }
+
+      .message {
+        max-width: 1180px;
+        border-radius: 34px;
+        padding: 28px 34px;
+        font-size: 42px;
+        line-height: 1.24;
+        background: rgba(255,255,255,0.13);
+      }
+
+      .message.answer {
+        margin-left: 160px;
+        background: linear-gradient(135deg, var(--blue), #1d4ed8);
+      }
+
+      .ticker {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 3;
+        display: flex;
+        gap: 44px;
+        padding: 28px 0;
+        overflow: hidden;
+        border-top: 1px solid rgba(255,255,255,0.18);
+        background: rgba(2, 6, 23, 0.84);
+        color: white;
+        font-size: 34px;
+        font-weight: 900;
+        white-space: nowrap;
+      }
+
+      .ticker span {
+        padding-left: 44px;
+      }
+
+      .slide-5 .hero {
+        grid-template-columns: 1fr;
+        text-align: center;
+      }
+
+      .slide-5 h1 {
+        max-width: 2700px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+
+      .slide-5 .lead {
+        margin-left: auto;
+        margin-right: auto;
+      }
+
+      .function-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0,1fr));
+        gap: 26px;
+        margin-top: 72px;
+      }
+
+      .function-card {
+        border: 1px solid var(--line);
+        border-radius: 32px;
+        background: rgba(255,255,255,0.105);
+        padding: 36px;
+        text-align: left;
+      }
+
+      .function-card strong {
+        display: block;
+        font-size: 36px;
+        color: white;
+      }
+
+      .function-card span {
+        display: block;
+        margin-top: 10px;
+        color: var(--muted);
+        font-size: 25px;
+        line-height: 1.25;
+      }
+
+      .category-wall {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 28px;
+        margin-top: 58px;
+      }
+
+      .category-tile {
+        min-height: 250px;
+        border: 1px solid var(--line);
+        border-radius: 38px;
+        padding: 36px;
+        background:
+          radial-gradient(circle at 78% 18%, rgba(255,255,255,0.24), transparent 20%),
+          linear-gradient(135deg, rgba(0,149,246,0.55), rgba(139,92,246,0.2));
+        box-shadow: 0 30px 90px rgba(0,0,0,0.28);
+      }
+
+      .category-tile:nth-child(2) {
+        background: radial-gradient(circle at 78% 18%, rgba(255,255,255,0.24), transparent 20%), linear-gradient(135deg, rgba(20,184,166,0.56), rgba(2,6,23,0.22));
+      }
+
+      .category-tile:nth-child(3) {
+        background: radial-gradient(circle at 78% 18%, rgba(255,255,255,0.24), transparent 20%), linear-gradient(135deg, rgba(251,191,36,0.58), rgba(190,18,60,0.28));
+      }
+
+      .category-tile:nth-child(4) {
+        background: radial-gradient(circle at 78% 18%, rgba(255,255,255,0.24), transparent 20%), linear-gradient(135deg, rgba(34,197,94,0.46), rgba(0,149,246,0.24));
+      }
+
+      .category-tile:nth-child(5) {
+        background: radial-gradient(circle at 78% 18%, rgba(255,255,255,0.24), transparent 20%), linear-gradient(135deg, rgba(251,113,133,0.48), rgba(139,92,246,0.28));
+      }
+
+      .category-tile:nth-child(6) {
+        background: radial-gradient(circle at 78% 18%, rgba(255,255,255,0.24), transparent 20%), linear-gradient(135deg, rgba(56,189,248,0.5), rgba(20,184,166,0.24));
+      }
+
+      .category-icon {
+        font-size: 72px;
+        line-height: 1;
+      }
+
+      .category-name {
+        margin-top: 42px;
+        color: white;
+        font-size: 48px;
+        font-weight: 950;
+      }
+
+      .category-copy {
+        margin-top: 14px;
+        color: #e5efff;
+        font-size: 28px;
+        line-height: 1.26;
+      }
+
+      .source-stack {
+        display: grid;
+        gap: 26px;
+        margin-top: 54px;
+      }
+
+      .source-row {
+        display: grid;
+        grid-template-columns: 86px 1fr 190px;
+        align-items: center;
+        gap: 26px;
+        border: 1px solid var(--line);
+        border-radius: 30px;
+        background: rgba(255,255,255,0.1);
+        padding: 26px 30px;
+      }
+
+      .source-dot {
+        width: 64px;
+        height: 64px;
+        border-radius: 20px;
+        background: linear-gradient(135deg, var(--blue), var(--teal));
+        box-shadow: 0 18px 46px rgba(0,149,246,0.28);
+      }
+
+      .source-title {
+        color: white;
+        font-size: 42px;
+        font-weight: 900;
+      }
+
+      .source-sub {
+        margin-top: 6px;
+        color: var(--muted);
+        font-size: 26px;
+      }
+
+      .source-status {
+        border-radius: 999px;
+        background: rgba(34,197,94,0.16);
+        color: #86efac;
+        padding: 16px 22px;
+        text-align: center;
+        font-size: 24px;
+        font-weight: 900;
+        text-transform: uppercase;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const slide = Number(params.get("slide") || 1);
+      const logo = "./evento-logo.png";
+
+      const topbar = `
+        <div class="topbar">
+          <div class="brand">
+            <img src="${logo}" alt="Evantor AI" />
+            <div class="brand-name">Evantor AI</div>
+          </div>
+          <div class="tag">Impact Day 2026</div>
+        </div>`;
+
+      const slides = {
+        1: `
+          <section class="slide slide-1">
+            <div class="content">
+              ${topbar}
+              <div class="hero">
+                <div>
+                  <div class="kicker">Event intelligence platform</div>
+                  <h1>Discover what matters next.</h1>
+                  <p class="lead">AI-ranked event discovery for real city moments, campus showcases, major sports, concerts, culture, and organizer planning.</p>
+                  <div class="pill-row">
+                    <div class="pill">Live city events</div>
+                    <div class="pill">AI recommendations</div>
+                    <div class="pill">Organizer analytics</div>
+                  </div>
+                </div>
+                <div class="phone">
+                  <div class="notch"></div>
+                  <div class="screen">
+                    <div class="app-head"><div class="app-title">Melbourne Tonight</div><div class="bubble"></div></div>
+                    <div class="event-card"><div class="event-img"></div><div class="event-title">Stadium Concert</div><div class="event-meta">Near Melbourne · Music interest · 94 pct match</div><div class="match"><div></div></div></div>
+                    <div class="event-card"><div class="event-img" style="background:linear-gradient(135deg,#0f766e,#f59e0b)"></div><div class="event-title">Grand Prix Weekend</div><div class="event-meta">Sports · Premium · high demand</div><div class="match"><div style="width:84%"></div></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="ticker"><span>CONCERTS</span><span>SPORTS</span><span>RACING</span><span>TECH</span><span>CAMPUS</span><span>CULTURE</span><span>FOOD</span><span>MAP</span><span>CHATBOT</span></div>
+          </section>`,
+        2: `
+          <section class="slide slide-2">
+            <div class="content">
+              ${topbar}
+              <div class="hero">
+                <div>
+                  <div class="kicker">Attendee experience</div>
+                  <h1>Personalized events, not endless scrolling.</h1>
+                  <p class="lead">The timeline ranks events by location, budget, interests, distance, social signals, and real source availability.</p>
+                </div>
+                <div class="dashboard">
+                  <div class="panel large"><div class="panel-title">AI Recommendation Graph</div><div class="panel-sub">Match strength across ranked events</div><div class="chart"><div class="bar" style="height:92%"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div></div></div>
+                  <div class="panel"><div class="panel-title">Profile Memory</div><div class="metric">Melbourne</div><div class="panel-sub">Music · Tech · Under $100</div></div>
+                  <div class="panel"><div class="panel-title">Live Sources</div><div class="metric">City</div><div class="panel-sub">Official URLs + organizer uploads</div></div>
+                </div>
+              </div>
+            </div>
+          </section>`,
+        3: `
+          <section class="slide slide-3">
+            <div class="content">
+              ${topbar}
+              <div class="hero">
+                <div>
+                  <div class="kicker">Map + assistant</div>
+                  <h1>Ask e-vento. Find the route. Open the source.</h1>
+                  <p class="lead">The assistant answers event questions, explains recommendations, and guides users through the app without hiding the official source.</p>
+                  <div class="chat">
+                    <div class="message">What should I attend in Melbourne this weekend?</div>
+                    <div class="message answer">Try live music, tech showcases, and nearby city events ranked by your profile.</div>
+                  </div>
+                </div>
+                <div class="panel">
+                  <div class="panel-title">Distance Map</div>
+                  <div class="panel-sub">Nearby events from the user's discovery location</div>
+                  <div class="map"><div class="pin one"></div><div class="pin two"></div><div class="pin three"></div></div>
+                </div>
+              </div>
+            </div>
+          </section>`,
+        4: `
+          <section class="slide slide-4">
+            <div class="content">
+              ${topbar}
+              <div class="hero">
+                <div>
+                  <div class="kicker">Organizer intelligence</div>
+                  <h1>Turn event data into decisions.</h1>
+                  <p class="lead">Organizer mode supports event creation, demand forecast, crowd pressure, revenue signals, pricing ideas, and AI marketing copy.</p>
+                </div>
+                <div class="dashboard">
+                  <div class="panel"><div class="panel-title">Expected Attendance</div><div class="metric">42,800</div><div class="panel-sub">AI crowd signal</div></div>
+                  <div class="panel"><div class="panel-title">Conversion</div><div class="metric">31%</div><div class="panel-sub">Clicks to joins</div></div>
+                  <div class="panel large"><div class="panel-title">Demand Forecast</div><div class="panel-sub">Views · Clicks · Joins · Revenue</div><div class="chart"><div class="bar" style="height:65%"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div></div></div>
+                </div>
+              </div>
+            </div>
+          </section>`,
+        5: `
+          <section class="slide slide-5">
+            <div class="content">
+              ${topbar}
+              <div class="hero">
+                <div>
+                  <div class="kicker">From local events to global-scale moments</div>
+                  <h1>Discover. Understand. Act.</h1>
+                  <p class="lead">Evantor AI connects attendees, organizers, live event sources, maps, profiles, chat, and analytics into one event intelligence layer.</p>
+                  <div class="function-grid">
+                    <div class="function-card"><strong>Timeline</strong><span>AI-ranked live event discovery.</span></div>
+                    <div class="function-card"><strong>Map</strong><span>Distance and venue context.</span></div>
+                    <div class="function-card"><strong>Chatbot</strong><span>Ask e-vento for help.</span></div>
+                    <div class="function-card"><strong>Organizer</strong><span>Forecast demand and plan smarter.</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>`,
+        6: `
+          <section class="slide slide-6">
+            <div class="content">
+              ${topbar}
+              <div class="hero">
+                <div>
+                  <div class="kicker">Event universe</div>
+                  <h1>One platform for every kind of moment.</h1>
+                  <p class="lead">Evantor AI is designed to move across categories: concerts, sport, racing, campus showcases, culture nights, and food festivals.</p>
+                </div>
+                <div class="category-wall">
+                  <div class="category-tile"><div class="category-icon">♪</div><div class="category-name">Concerts</div><div class="category-copy">Live music, stadium tours, festivals.</div></div>
+                  <div class="category-tile"><div class="category-icon">●</div><div class="category-name">Sports</div><div class="category-copy">Match days, finals, crowd energy.</div></div>
+                  <div class="category-tile"><div class="category-icon">▰</div><div class="category-name">Racing</div><div class="category-copy">Speed weekends and premium demand.</div></div>
+                  <div class="category-tile"><div class="category-icon">◆</div><div class="category-name">Campus</div><div class="category-copy">Impact Day, tech, student showcases.</div></div>
+                  <div class="category-tile"><div class="category-icon">✦</div><div class="category-name">Culture</div><div class="category-copy">Arts, laneways, city experiences.</div></div>
+                  <div class="category-tile"><div class="category-icon">◐</div><div class="category-name">Food</div><div class="category-copy">Markets, social bites, local trails.</div></div>
+                </div>
+              </div>
+            </div>
+          </section>`,
+        7: `
+          <section class="slide slide-7">
+            <div class="content">
+              ${topbar}
+              <div class="hero">
+                <div>
+                  <div class="kicker">Live data layer</div>
+                  <h1>Real sources. Clean decisions.</h1>
+                  <p class="lead">The app connects public listings, official source URLs, organizer uploads, profile memory, and AI ranking into one live discovery workflow.</p>
+                </div>
+                <div class="panel">
+                  <div class="panel-title">Connected signals</div>
+                  <div class="panel-sub">What powers the live recommendation engine</div>
+                  <div class="source-stack">
+                    <div class="source-row"><div class="source-dot"></div><div><div class="source-title">City event listings</div><div class="source-sub">Fresh public discovery feeds</div></div><div class="source-status">Live</div></div>
+                    <div class="source-row"><div class="source-dot" style="background:linear-gradient(135deg,var(--violet),var(--blue))"></div><div><div class="source-title">Official source URLs</div><div class="source-sub">Open the verified event page</div></div><div class="source-status">Verified</div></div>
+                    <div class="source-row"><div class="source-dot" style="background:linear-gradient(135deg,var(--amber),var(--rose))"></div><div><div class="source-title">Organizer uploads</div><div class="source-sub">Events created inside Evantor AI</div></div><div class="source-status">Ready</div></div>
+                    <div class="source-row"><div class="source-dot" style="background:linear-gradient(135deg,var(--green),var(--teal))"></div><div><div class="source-title">Profile memory</div><div class="source-sub">City, budget, interests, booked signals</div></div><div class="source-status">Ranked</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>`
+      };
+
+      document.getElementById("root").innerHTML = slides[slide] || slides[1];
+    </script>
+  </body>
+</html>

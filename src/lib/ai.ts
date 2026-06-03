@@ -366,7 +366,7 @@ function detectAssistantIntent(normalized: string) {
   if (/\b(time|date|today|day is it)\b/.test(normalized)) return "time";
   if (/\b(ticket|tickets|qr|booking|booked|refund|wallet)\b/.test(normalized)) return "tickets";
   if (/\b(profile|interests|preference|preferences|why recommended)\b/.test(normalized)) return "profile";
-  if (/\b(create|add|host|organizer mode|dashboard|saved|save|bookmark|map|analytics|admin|where do i|how do i|how can i|from where)\b/.test(normalized)) {
+  if (/\b(create|add|host|organizer mode|dashboard|map|analytics|admin|where do i|how do i|how can i|from where)\b/.test(normalized)) {
     return "app-help";
   }
   return "events";
@@ -463,19 +463,6 @@ function answerAppHelp(normalized: string, user: UserProfile) {
     };
   }
 
-  if (/\b(saved|save|bookmark)\b/.test(normalized)) {
-    const saved = user.savedEventIds.flatMap((id) => {
-      const event = getEvent(id);
-      return event ? [event] : [];
-    });
-    return {
-      answer: saved.length
-        ? `You can save events from the heart button on each event card. Your saved events are: ${saved.map((event) => event.title).join(", ")}.`
-        : "Use the heart button on event cards to save events. Saved events appear from your real logged-in profile state.",
-      suggestions: ["Show recommended events", "Update my interests", "Events near me"]
-    };
-  }
-
   if (/\b(ticket|tickets|qr|wallet)\b/.test(normalized)) {
     return {
       answer:
@@ -510,8 +497,8 @@ function answerAppHelp(normalized: string, user: UserProfile) {
 
   return {
     answer:
-      "This app has Customer and Organizer modes. Customer mode covers timeline, search, map, recommendations, saved events, friends, chatbot, and profile settings. Organizer mode covers live-source event management, analytics placeholders for verified source data, pricing, timing, and marketing suggestions.",
-    suggestions: ["Events in Sydney", "Where are saved events?", "Music events in Auckland"]
+      "This app has Customer and Organizer modes. Customer mode covers timeline, search, map, recommendations, friends, chatbot, and profile settings. Organizer mode covers live-source event management, analytics placeholders for verified source data, pricing, timing, and marketing suggestions.",
+    suggestions: ["Events in Sydney", "Update my interests", "Music events in Auckland"]
   };
 }
 
@@ -586,9 +573,9 @@ function describeWeather(code = 0) {
 function reasonFor(event: EventItem, user: UserProfile, location: number, category: number, behavior: number, collaborative: number, km: number) {
   if (location >= 0.72 && category > 0.9) return `Near ${user.location.city} and matches your ${event.category.toLowerCase()} interest`;
   if (location >= 0.72) return `Near your ${user.location.city} discovery location`;
-  if (collaborative > 0.55) return "Users with similar saved and booked events also engaged with this";
+  if (collaborative > 0.55) return "Users with similar booked events also engaged with this";
   if (user.bookedEventIds.length && event.tags.some((tag) => ["food", "market", "networking", "ai"].includes(tag))) {
-    return "Because of your saved, booked, and recent search activity";
+    return "Because of your booked events and recent search activity";
   }
   if (category > 0.9) return `Matches your ${event.category.toLowerCase()} interest profile`;
   if (location > 0.8) return `Popular within ${Math.round(km)} km of you`;

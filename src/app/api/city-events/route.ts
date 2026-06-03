@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 import type { EventCategory, EventItem } from "@/lib/types";
 
 export const revalidate = 600;
@@ -141,14 +142,33 @@ export async function GET(request: NextRequest) {
     })
   );
 
-  await Promise.all(sourceTasks);
+  const curatedEvents = curatedShowcaseEvents(city);
+  await waitForLiveSources(sourceTasks, curatedEvents.length > 0 ? 6500 : 12000);
 
   const now = Date.now();
   const rankedListings = dedupeListings(listings.filter((listing) => isActiveListing(listing, now)))
     .sort((a, b) => liveDiscoveryScore(b, city, now) - liveDiscoveryScore(a, city, now))
     .slice(0, 36);
   const hydratedListings = await Promise.all(rankedListings.map((listing) => enrichListingImage(listing)));
-  const events = hydratedListings.map((listing, index) => listingToEvent(listing, city, lat, lng, index));
+  const liveEvents = hydratedListings.map((listing, index) => listingToEvent(listing, city, lat, lng, index));
+  const uploadedEvents = await fetchOrganizerUploadedEvents(city);
+  if (curatedEvents.length) {
+    statuses.unshift({
+      name: "Curated official showcase",
+      url: "Temporary manual layer using official event source URLs",
+      count: curatedEvents.length,
+      status: "live"
+    });
+  }
+  if (uploadedEvents.length) {
+    statuses.unshift({
+      name: "Organizer uploads",
+      url: "Evantor AI organizer-created events",
+      count: uploadedEvents.length,
+      status: "live"
+    });
+  }
+  const events = mergeCuratedAndLiveEvents([...uploadedEvents, ...curatedEvents], liveEvents);
 
   return NextResponse.json({
     city,
@@ -166,6 +186,15 @@ async function collect(name: string, url: string, statuses: SourceStatus[], load
   } catch {
     statuses.push({ name, url, count: 0, status: "error" });
   }
+}
+
+async function waitForLiveSources(sourceTasks: Array<Promise<void>>, timeoutMs: number) {
+  await Promise.race([
+    Promise.all(sourceTasks),
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, timeoutMs);
+    })
+  ]);
 }
 
 async function fetchQuicketEvents(): Promise<RawListing[]> {
@@ -654,6 +683,370 @@ function sourceOrganizerId(name: string) {
   return "org_live_public_sources";
 }
 
+function curatedShowcaseEvents(city: string): EventItem[] {
+  const key = city.toLowerCase().split(",")[0].trim();
+  return curatedShowcaseCatalog
+    .filter((event) => event.city.toLowerCase() === key || (key === "sydney" && event.city.toLowerCase().includes("sydney")))
+    .map((event, index) => ({
+      ...event,
+      tags: [...new Set([...event.tags, "official-source", "curated-showcase"])],
+      views: event.views + 25000 - index * 700,
+      clicks: event.clicks + 4200 - index * 130,
+      interested: event.interested + 1800 - index * 90
+    }));
+}
+
+function mergeCuratedAndLiveEvents(curatedEvents: EventItem[], liveEvents: EventItem[]) {
+  const seen = new Set<string>();
+  const merged: EventItem[] = [];
+  for (const event of [...curatedEvents, ...liveEvents]) {
+    const key = `${normalizeTitle(event.title)}-${event.startsAt.slice(0, 10)}-${event.city.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(event);
+  }
+  return merged;
+}
+
+async function fetchOrganizerUploadedEvents(city: string): Promise<EventItem[]> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return [];
+
+  try {
+    const supabase = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data, error } = await supabase
+      .from("events")
+      .select("*")
+      .eq("visibility", "public")
+      .gt("ends_at", new Date().toISOString())
+      .order("starts_at", { ascending: true })
+      .limit(100);
+    if (error) return [];
+    return (data ?? [])
+      .map(eventRowToEvent)
+      .filter((event) => cityMatchesLocality(city, event.city) || normalizeCity(city).includes(normalizeCity(event.city)) || normalizeCity(event.city).includes(normalizeCity(city)))
+      .map((event, index) => ({
+        ...event,
+        tags: [...new Set([...event.tags, "organizer-upload", "uploaded"])],
+        lat: event.lat + index * 0.0004,
+        lng: event.lng - index * 0.0004
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function eventRowToEvent(row: {
+  id: string;
+  organizer_id: string;
+  title: string;
+  description: string;
+  image: string;
+  category: EventCategory;
+  tags: string[] | null;
+  starts_at: string;
+  ends_at: string;
+  city: string;
+  address: string;
+  lat: number;
+  lng: number;
+  price: number;
+  capacity: number;
+  booked: number;
+  interested: number;
+  views: number;
+  clicks: number;
+  visibility: "public" | "private";
+  refund_policy: string;
+}): EventItem {
+  return {
+    id: row.id,
+    organizerId: row.organizer_id,
+    title: row.title,
+    description: row.description,
+    image: row.image,
+    category: row.category,
+    tags: row.tags ?? [],
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    city: row.city,
+    address: row.address,
+    lat: row.lat,
+    lng: row.lng,
+    price: Number(row.price),
+    sourceUrl: undefined,
+    officialDetails: ["Organizer-published event", "This listing was uploaded through Evantor AI and is shown until its event date passes."],
+    capacity: row.capacity,
+    booked: row.booked,
+    interested: row.interested,
+    views: row.views,
+    clicks: row.clicks,
+    visibility: row.visibility,
+    refundPolicy: row.refund_policy,
+    comments: []
+  };
+}
+
+const curatedShowcaseCatalog: EventItem[] = [
+  {
+    id: "curated-gnr-townsville-2026",
+    organizerId: "org_major_melb",
+    title: "Guns N' Roses: World Tour 2026",
+    description:
+      "Guns N' Roses bring their 2026 world tour to Queensland Country Bank Stadium, with Airbourne listed on the Ticketmaster tour lineup.",
+    image: "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?auto=format&fit=crop&w=1600&q=85",
+    category: "Music",
+    tags: ["guns n roses", "airbourne", "rock", "stadium", "official"],
+    startsAt: "2026-12-02T17:00:00+10:00",
+    endsAt: "2026-12-02T23:00:00+10:00",
+    city: "townsville",
+    address: "Queensland Country Bank Stadium",
+    lat: -19.2819,
+    lng: 146.8078,
+    price: 101.75,
+    priceLabel: "From $101.75",
+    sourceUrl: "https://www.ticketmaster.com.au/guns-n-roses-tickets/artist/735218",
+    officialDetails: [
+      "Ticketmaster lists Guns N' Roses: World Tour 2026 for Wednesday 2 December 2026.",
+      "Venue: Queensland Country Bank Stadium, Townsville, QLD.",
+      "Ticketmaster Help lists six Australia and New Zealand tour shows and a 10-ticket limit."
+    ],
+    capacity: 25000,
+    booked: 16400,
+    interested: 36000,
+    views: 118000,
+    clicks: 22800,
+    visibility: "public",
+    refundPolicy: "Ticketing, transfer, resale, and refund rules follow the official Ticketmaster event policy.",
+    comments: []
+  },
+  {
+    id: "curated-gnr-brisbane-2026",
+    organizerId: "org_major_melb",
+    title: "Guns N' Roses: World Tour 2026",
+    description:
+      "A major stadium rock show at Suncorp Stadium, Brisbane, listed by Ticketmaster as part of the Guns N' Roses 2026 tour.",
+    image: "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?auto=format&fit=crop&w=1600&q=85",
+    category: "Music",
+    tags: ["guns n roses", "airbourne", "rock", "suncorp stadium", "official"],
+    startsAt: "2026-12-05T17:00:00+10:00",
+    endsAt: "2026-12-05T23:00:00+10:00",
+    city: "brisbane",
+    address: "Suncorp Stadium, Milton",
+    lat: -27.4648,
+    lng: 153.0095,
+    price: 101.75,
+    priceLabel: "From $101.75",
+    sourceUrl: "https://help.ticketmaster.com.au/hc/en-au/articles/44144240468881-Guns-N-Roses-World-Tour-2026",
+    officialDetails: [
+      "Ticketmaster Help lists Saturday 5 December 2026 at Suncorp Stadium, Brisbane, QLD.",
+      "The tour listing includes Guns N' Roses and Airbourne.",
+      "Ticket prices are listed by Ticketmaster Help from $101.75 to $1076.14."
+    ],
+    capacity: 52500,
+    booked: 35100,
+    interested: 61200,
+    views: 188000,
+    clicks: 33700,
+    visibility: "public",
+    refundPolicy: "Ticketing, transfer, resale, and refund rules follow the official Ticketmaster event policy.",
+    comments: []
+  },
+  {
+    id: "curated-gnr-newcastle-2026",
+    organizerId: "org_major_melb",
+    title: "Guns N' Roses: World Tour 2026",
+    description:
+      "Ticketmaster lists Guns N' Roses at McDonald Jones Stadium, Newcastle, with Airbourne on the tour lineup.",
+    image: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1600&q=85",
+    category: "Music",
+    tags: ["guns n roses", "airbourne", "rock", "newcastle", "official"],
+    startsAt: "2026-12-08T17:00:00+11:00",
+    endsAt: "2026-12-08T23:00:00+11:00",
+    city: "newcastle",
+    address: "McDonald Jones Stadium",
+    lat: -32.8905,
+    lng: 151.7182,
+    price: 101.75,
+    priceLabel: "From $101.75",
+    sourceUrl: "https://www.ticketmaster.com.au/guns-n-roses-world-tour-2026-newcastle-08-12-2026/event/1300645AA0EB963E",
+    officialDetails: [
+      "Ticketmaster event page lists Tuesday 8 December 2026 at 5:00 pm.",
+      "Venue: McDonald Jones Stadium, Newcastle, NSW.",
+      "Lineup listed by Ticketmaster includes Guns N' Roses."
+    ],
+    capacity: 30000,
+    booked: 20900,
+    interested: 44800,
+    views: 141000,
+    clicks: 26900,
+    visibility: "public",
+    refundPolicy: "Ticketing, transfer, resale, and refund rules follow the official Ticketmaster event policy.",
+    comments: []
+  },
+  {
+    id: "curated-gnr-melbourne-2026",
+    organizerId: "org_major_melb",
+    title: "Guns N' Roses: World Tour 2026",
+    description:
+      "Guns N' Roses perform at Marvel Stadium, Docklands, on their 2026 world tour, with Ticketmaster as the official ticketing source.",
+    image: "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?auto=format&fit=crop&w=1600&q=85",
+    category: "Music",
+    tags: ["guns n roses", "airbourne", "rock", "marvel stadium", "official"],
+    startsAt: "2026-12-11T17:00:00+11:00",
+    endsAt: "2026-12-11T23:00:00+11:00",
+    city: "melbourne",
+    address: "Marvel Stadium, Docklands",
+    lat: -37.8165,
+    lng: 144.9475,
+    price: 101.75,
+    priceLabel: "From $101.75",
+    sourceUrl: "https://www.ticketmaster.com.au/guns-n-roses-world-tour-2026-docklands-11-12-2026/event/25006458A22F75AC",
+    officialDetails: [
+      "Ticketmaster event page lists Friday 11 December 2026 at 5:00 pm.",
+      "Venue: Marvel Stadium, Docklands, VIC.",
+      "Ticketmaster Help lists a 10-ticket limit and official tour ticketing details."
+    ],
+    capacity: 56000,
+    booked: 38900,
+    interested: 54200,
+    views: 212000,
+    clicks: 39400,
+    visibility: "public",
+    refundPolicy: "Ticketing, transfer, resale, and refund rules follow the official Ticketmaster event policy.",
+    comments: []
+  },
+  {
+    id: "curated-gnr-sydney-2026",
+    organizerId: "org_major_melb",
+    title: "Guns N' Roses: World Tour 2026",
+    description:
+      "A Sydney Olympic Park stadium date for Guns N' Roses: World Tour 2026, listed by Ticketmaster at ENGIE Stadium.",
+    image: "https://images.unsplash.com/photo-1506157786151-b8491531f063?auto=format&fit=crop&w=1600&q=85",
+    category: "Music",
+    tags: ["guns n roses", "airbourne", "rock", "engie stadium", "official"],
+    startsAt: "2026-12-14T17:00:00+11:00",
+    endsAt: "2026-12-14T23:00:00+11:00",
+    city: "sydney",
+    address: "ENGIE Stadium, Sydney Olympic Park",
+    lat: -33.8435,
+    lng: 151.0675,
+    price: 101.75,
+    priceLabel: "From $101.75",
+    sourceUrl: "https://www.ticketmaster.com.au/guns-n-roses-world-tour-2026-olympic-park-14-12-2026/event/13006459BEE3B8C8",
+    officialDetails: [
+      "Ticketmaster event page lists Monday 14 December 2026 at 5:00 pm.",
+      "Venue: ENGIE Stadium, Olympic Park, NSW.",
+      "Ticketmaster venue listing also includes this event at ENGIE Stadium."
+    ],
+    capacity: 30000,
+    booked: 21200,
+    interested: 48600,
+    views: 155000,
+    clicks: 29200,
+    visibility: "public",
+    refundPolicy: "Ticketing, transfer, resale, and refund rules follow the official Ticketmaster event policy.",
+    comments: []
+  },
+  {
+    id: "curated-nfl-melbourne-2026",
+    organizerId: "org_major_melb",
+    title: "NFL Melbourne: Los Angeles Rams v San Francisco 49ers",
+    description:
+      "Australia's first regular-season NFL game at the MCG, with the Los Angeles Rams facing the San Francisco 49ers in Melbourne.",
+    image: "https://images.unsplash.com/photo-1566577739112-5180d4bf9390?auto=format&fit=crop&w=1600&q=85",
+    category: "Sports",
+    tags: ["nfl", "rams", "49ers", "mcg", "football", "official"],
+    startsAt: "2026-09-11T10:35:00+10:00",
+    endsAt: "2026-09-11T14:00:00+10:00",
+    city: "melbourne",
+    address: "Melbourne Cricket Ground",
+    lat: -37.8199,
+    lng: 144.9834,
+    price: 0,
+    priceLabel: "Ticketed",
+    sourceUrl: "https://www.mcg.org.au/events/2026/september/los-angeles-rams-v-san-francisco-49ers",
+    officialDetails: [
+      "MCG lists Los Angeles Rams v San Francisco 49ers for Friday 11 September 2026.",
+      "Kick-off is listed as 10:35 am AEST.",
+      "Ticketmaster is listed by the MCG as the authorised ticket selling agency."
+    ],
+    capacity: 100000,
+    booked: 76000,
+    interested: 68200,
+    views: 304000,
+    clicks: 58100,
+    visibility: "public",
+    refundPolicy: "Tickets are mobile-only and must be purchased through the official ticketing channel.",
+    comments: []
+  },
+  {
+    id: "curated-melbourne-cup-2026",
+    organizerId: "org_major_melb",
+    title: "Lexus Melbourne Cup Day 2026",
+    description:
+      "Melbourne Cup Day at Flemington Racecourse, featuring the Group 1 Lexus Melbourne Cup, fashion, hospitality, and live entertainment.",
+    image: "https://images.unsplash.com/photo-1553284965-83fd3e82fa5a?auto=format&fit=crop&w=1600&q=85",
+    category: "Sports",
+    tags: ["melbourne cup", "horse racing", "flemington", "carnival", "official"],
+    startsAt: "2026-11-03T10:00:00+11:00",
+    endsAt: "2026-11-03T18:00:00+11:00",
+    city: "melbourne",
+    address: "Flemington Racecourse",
+    lat: -37.7908,
+    lng: 144.9129,
+    price: 99,
+    priceLabel: "GA Adult $99",
+    sourceUrl: "https://www.vrc.com.au/race-days-and-events/2026-2027/lexus-melbourne-cup-day/",
+    officialDetails: [
+      "VRC lists Lexus Melbourne Cup Day for Tuesday 3 November 2026.",
+      "Feature race: Group 1 Lexus Melbourne Cup over 3200m.",
+      "VRC lists General Admission Adults at $99 per person."
+    ],
+    capacity: 100000,
+    booked: 51200,
+    interested: 74400,
+    views: 265000,
+    clicks: 48900,
+    visibility: "public",
+    refundPolicy: "Ticketing and hospitality refunds follow the Victoria Racing Club race-day terms.",
+    comments: []
+  },
+  {
+    id: "curated-mit-impact-t1-2026",
+    organizerId: "org_mit_melbourne",
+    title: "MIT Experience the Future: Trimester 1 2026 Impact",
+    description:
+      "Melbourne Institute of Technology's Impact industry event showcasing high-impact student projects from Business and IT/Engineering programs.",
+    image: "https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=1600&q=85",
+    category: "Tech",
+    tags: ["mit", "impact", "student projects", "industry", "cloud", "cyber security", "official"],
+    startsAt: "2026-06-04T12:00:00+10:00",
+    endsAt: "2026-06-04T14:30:00+10:00",
+    city: "melbourne",
+    address: "Level 2 Exhibition Hall, MIT Melbourne Campus",
+    lat: -37.8104,
+    lng: 144.9605,
+    price: 0,
+    priceLabel: "Free",
+    sourceUrl: "https://www.mit.edu.au/events/2610",
+    officialDetails: [
+      "MIT lists the event for Thursday 4 June 2026 from 12:00 pm to 2:30 pm.",
+      "Location is Level 2, Exhibition Hall.",
+      "MIT describes Impact as a biannual industry event for high-impact student projects."
+    ],
+    capacity: 180,
+    booked: 116,
+    interested: 540,
+    views: 6200,
+    clicks: 1180,
+    visibility: "public",
+    refundPolicy: "Free campus event. Attendance conditions follow Melbourne Institute of Technology event guidance.",
+    comments: []
+  }
+];
+
 function parseKnownDateToIso(value: string) {
   const cleaned = decodeHtml(value).replace(/[,|]/g, " ").replace(/\s+/g, " ").trim();
   if (!cleaned) return null;
@@ -749,9 +1142,13 @@ function eventbriteUrlsForCity(city: string) {
 
 function cityMatchesLocality(city: string, locality: string) {
   if (!locality) return false;
-  const cityKey = city.toLowerCase().split(",")[0].trim();
-  const localityKey = locality.toLowerCase();
+  const cityKey = normalizeCity(city).split(" ")[0] ?? "";
+  const localityKey = normalizeCity(locality);
   return localityKey.includes(cityKey) || cityKey.includes(localityKey);
+}
+
+function normalizeCity(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 function cityDefaults(city: string) {

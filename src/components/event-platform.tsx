@@ -18,11 +18,12 @@ import {
   Bot,
   CalendarDays,
   Check,
+  ChevronLeft,
   CreditCard,
-  Heart,
   LogIn,
   MapPin,
   MessageSquare,
+  Minus,
   Moon,
   Users,
   Plus,
@@ -85,7 +86,7 @@ const onboardingEventTypes = [
 ];
 type CityLocation = { city: string; lat: number; lng: number; label?: string };
 type TimelineFilter = "nearby" | "trending" | "friends" | "recommended" | "weekend";
-type AppView = "timeline" | "map" | "profile" | "mit" | "chat" | "admin";
+type AppView = "timeline" | "messages" | "map" | "profile" | "mit" | "chat" | "admin";
 type FriendMessage = {
   id: string;
   fromId: string;
@@ -131,6 +132,7 @@ type StoredAppState = {
   bookedIds: string[];
   friendIds: string[];
   messages: FriendMessage[];
+  organizerEvents?: EventItem[];
 };
 
 export function EventPlatform({ user, users, events, organizers, similar, prediction }: Props) {
@@ -158,6 +160,7 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
   const [availableUsers, setAvailableUsers] = useState<UserProfile[]>([]);
   const [appEvents, setAppEvents] = useState<EventItem[]>([]);
   const [friendMessages, setFriendMessages] = useState<FriendMessage[]>([]);
+  const [organizerHistoryEvents, setOrganizerHistoryEvents] = useState<EventItem[]>([]);
   const [friendRequests, setFriendRequests] = useState<SupabaseFriendRequest[]>([]);
   const [mitEvents, setMitEvents] = useState<MitEvent[]>([]);
   const [mitLoading, setMitLoading] = useState(false);
@@ -184,10 +187,10 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
   const [locationNotice, setLocationNotice] = useState("");
   const [activeFilters, setActiveFilters] = useState<TimelineFilter[]>([]);
   const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [chatInput, setChatInput] = useState("What should I attend this weekend?");
+  const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [chatMessages, setChatMessages] = useState<Array<{ role: "user" | "assistant"; text: string }>>([
-    { role: "assistant", text: "Ask me for events, weather, profile insights, friends, or organizer launch advice." }
+    { role: "assistant", text: "Hi, I am e-vento. Ask me about anything, or use me for live events, app help, map guidance, profile questions, messages, and organizer planning." }
   ]);
 
   const viewer = activeUser ?? guestUser;
@@ -204,13 +207,13 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
       const weekendMatch = !activeFilters.includes("weekend") || isWeekend(event.startsAt);
       const friendsMatch = !activeFilters.includes("friends") || friendsAttending(event.id, availableUsers, friendIds).length > 0;
       return categoryMatch && priceMatch && nearbyMatch && trendingMatch && recommendedMatch && weekendMatch && friendsMatch;
-    });
+    }).sort((a, b) => Number(b.event.tags.includes("curated-showcase")) - Number(a.event.tags.includes("curated-showcase")));
   }, [activeFilters, appEvents, availableUsers, category, friendIds, personalizedRecommendations, price, query, viewerWithState]);
   const selectedEvent = selectedEventId ? appEvents.find((event) => event.id === selectedEventId) : undefined;
   const selectedOrganizer = selectedEvent ? (organizers.find((organizer) => organizer.id === selectedEvent.organizerId) ?? organizers[0]) : undefined;
   const selectedPrediction = useMemo(() => (selectedEvent ? predictCrowd(selectedEvent) : undefined), [selectedEvent]);
-  const userOrganizerId = organizerIdForUser(viewerWithState.id);
-  const organizerEvents = appEvents.filter((event) => event.organizerId === "org_nova" || event.organizerId === userOrganizerId);
+  const userOrganizerId = authUserId ?? organizerIdForUser(viewerWithState.id);
+  const organizerEvents = organizerHistoryEvents.filter((event) => event.organizerId === userOrganizerId);
   const totals = useMemo(() => {
     const views = organizerEvents.reduce((sum, event) => sum + event.views, 0);
     const clicks = organizerEvents.reduce((sum, event) => sum + event.clicks, 0);
@@ -229,7 +232,7 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
   useEffect(() => {
     const stored = window.localStorage.getItem(themeStorageKey);
     const nextTheme = stored === "dark" || stored === "light" ? stored : "light";
-    setTheme(nextTheme);
+    window.setTimeout(() => setTheme(nextTheme), 0);
     document.documentElement.classList.toggle("dark", nextTheme === "dark");
     document.documentElement.style.colorScheme = nextTheme;
   }, []);
@@ -247,30 +250,33 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
   useEffect(() => {
     if (supabase) {
       window.localStorage.removeItem(storageKey);
-      setStorageHydrated(true);
+      window.setTimeout(() => setStorageHydrated(true), 0);
       return;
     }
     try {
       const raw = window.localStorage.getItem(storageKey);
       if (!raw) {
-        setStorageHydrated(true);
+        window.setTimeout(() => setStorageHydrated(true), 0);
         return;
       }
       const stored = JSON.parse(raw) as Partial<StoredAppState>;
-      if (stored.users?.length) setAvailableUsers(stored.users);
-      if (stored.mode === "customer" || stored.mode === "organizer") setMode(stored.mode);
-      if (Array.isArray(stored.savedIds)) setSavedIds(stored.savedIds);
-      if (Array.isArray(stored.bookedIds)) setBookedIds(stored.bookedIds);
-      if (Array.isArray(stored.friendIds)) setFriendIds(stored.friendIds);
-      if (Array.isArray(stored.messages)) setFriendMessages(stored.messages);
-      if (stored.activeUserId && stored.users?.length) {
-        const storedUser = stored.users.find((item) => item.id === stored.activeUserId);
-        if (storedUser) setActiveUser(storedUser);
-      }
+      window.setTimeout(() => {
+        if (stored.users?.length) setAvailableUsers(stored.users);
+        if (stored.mode === "customer" || stored.mode === "organizer") setMode(stored.mode);
+        if (Array.isArray(stored.savedIds)) setSavedIds(stored.savedIds);
+        if (Array.isArray(stored.bookedIds)) setBookedIds(stored.bookedIds);
+        if (Array.isArray(stored.friendIds)) setFriendIds(stored.friendIds);
+        if (Array.isArray(stored.messages)) setFriendMessages(stored.messages);
+        if (Array.isArray(stored.organizerEvents)) setOrganizerHistoryEvents(stored.organizerEvents);
+        if (stored.activeUserId && stored.users?.length) {
+          const storedUser = stored.users.find((item) => item.id === stored.activeUserId);
+          if (storedUser) setActiveUser(storedUser);
+        }
+      }, 0);
     } catch {
       window.localStorage.removeItem(storageKey);
     } finally {
-      setStorageHydrated(true);
+      window.setTimeout(() => setStorageHydrated(true), 0);
     }
   }, [supabase]);
 
@@ -285,10 +291,11 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
       savedIds,
       bookedIds,
       friendIds,
-      messages: friendMessages
+      messages: friendMessages,
+      organizerEvents: organizerHistoryEvents
     };
     window.localStorage.setItem(storageKey, JSON.stringify(state));
-  }, [activeUser?.id, appEvents, authUserId, availableUsers, bookedIds, friendIds, friendMessages, mode, savedIds, storageHydrated]);
+  }, [activeUser?.id, appEvents, authUserId, availableUsers, bookedIds, friendIds, friendMessages, mode, organizerHistoryEvents, savedIds, storageHydrated]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -332,12 +339,16 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
       .on("postgres_changes", { event: "*", schema: "public", table: "friend_requests" }, () => loadSupabaseSocial(authUserId))
       .on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, () => loadSupabaseSocial(authUserId))
       .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, () => loadSupabaseMessages(authUserId))
+      .on("postgres_changes", { event: "*", schema: "public", table: "events" }, () => {
+        loadSupabaseEvents(authUserId);
+        loadCityEvents(viewerWithState.location, { silent: true });
+      })
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [authUserId, supabase]);
+  }, [authUserId, supabase, viewerWithState.location.city, viewerWithState.location.lat, viewerWithState.location.lng]);
 
   useEffect(() => {
     if (activeView !== "mit" || mitEvents.length || mitLoading) return;
@@ -380,12 +391,15 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
       const authUser = authData.user;
       if (!authUser) return;
 
-      const profile = profileFromAuthUser(authUser);
-      const { error: profileError } = await supabase.from("profiles").upsert(profile);
-      if (profileError) throw profileError;
+      const { data: existingProfile, error: existingProfileError } = await supabase.from("profiles").select("id").eq("id", authUser.id).maybeSingle();
+      if (existingProfileError) throw existingProfileError;
+      if (!existingProfile) {
+        const profile = profileFromAuthUser(authUser);
+        const { error: profileError } = await supabase.from("profiles").insert(profile);
+        if (profileError) throw profileError;
+      }
 
-      await cleanupManualEvents(userId);
-      await Promise.all([loadSupabaseProfiles(userId), loadSupabaseSocial(userId), loadSupabaseMessages(userId), loadSupabaseSignals(userId)]);
+      await Promise.all([loadSupabaseProfiles(userId), loadSupabaseEvents(userId), loadSupabaseSocial(userId), loadSupabaseMessages(userId), loadSupabaseSignals(userId)]);
       setAuthNotice("");
     } catch (error) {
       console.error(error);
@@ -407,24 +421,12 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
     }
   }
 
-  async function loadSupabaseEvents() {
+  async function loadSupabaseEvents(userId: string) {
     if (!supabase) return;
     const { data, error } = await supabase.from("events").select("*").order("created_at", { ascending: false });
     if (error) throw error;
     const remoteEvents = (data ?? []).map(eventRowToEvent);
-    setAppEvents(remoteEvents.filter((event) => event.sourceUrl));
-  }
-
-  async function cleanupManualEvents(userId: string) {
-    if (!supabase) return;
-    const cleanupKey = `evento_manual_events_cleaned_${userId}`;
-    if (window.localStorage.getItem(cleanupKey)) return;
-    const { error } = await supabase.from("events").delete().eq("organizer_id", userId);
-    if (error) {
-      setAuthNotice("Run the updated supabase-setup.sql once so Evantor AI can remove old manually-created events.");
-      return;
-    }
-    window.localStorage.setItem(cleanupKey, "1");
+    setOrganizerHistoryEvents(remoteEvents.filter((event) => event.organizerId === userId));
   }
 
   async function loadCityEvents(location: UserProfile["location"], options?: { silent?: boolean }) {
@@ -439,12 +441,14 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
       const response = await fetch(`/api/city-events?${params.toString()}`);
       if (!response.ok) throw new Error("City event discovery failed");
       const data = (await response.json()) as CityEventsResponse;
+      const uploadedEvents = await loadUploadedEventsForLocation(location);
+      const activeEvents = mergeEvents(data.events ?? [], uploadedEvents);
       setCitySourceCount(data.sourceCount);
-      setAppEvents(data.events ?? []);
+      setAppEvents(activeEvents);
       if (!options?.silent) {
         setLocationNotice(
-          data.events.length
-            ? `Loaded ${data.events.length} active real event listings from ${data.sourceCount} live source${data.sourceCount === 1 ? "" : "s"} for ${data.city}. Expired events are removed automatically.`
+          activeEvents.length
+            ? `Loaded ${activeEvents.length} active event listing${activeEvents.length === 1 ? "" : "s"} from ${data.sourceCount} live source${data.sourceCount === 1 ? "" : "s"} and organizer uploads for ${data.city}. Expired events are removed automatically.`
             : `No active public event listings were found for ${data.city} yet. Try another city or check again later.`
         );
       }
@@ -456,6 +460,17 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
     } finally {
       if (!options?.silent) setCityEventsLoading(false);
     }
+  }
+
+  async function loadUploadedEventsForLocation(location: UserProfile["location"]) {
+    if (supabase && authUserId) {
+      const { data, error } = await supabase.from("events").select("*").eq("visibility", "public").order("created_at", { ascending: false });
+      if (error) throw error;
+      const remoteEvents = (data ?? []).map(eventRowToEvent);
+      setOrganizerHistoryEvents(remoteEvents.filter((event) => event.organizerId === authUserId));
+      return activeCityEvents(remoteEvents, location);
+    }
+    return activeCityEvents(organizerHistoryEvents, location);
   }
 
   async function loadSupabaseSocial(userId: string) {
@@ -499,34 +514,10 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
     setBookedIds((data ?? []).filter((signal: { signal: string }) => signal.signal === "booked").map((signal: { event_id: string }) => signal.event_id));
   }
 
-  async function toggleSave(event: EventItem) {
-    if (supabase && authUserId) {
-      if (savedIds.includes(event.id)) {
-        await supabase.from("user_event_signals").delete().eq("user_id", authUserId).eq("event_id", event.id).eq("signal", "saved");
-      } else {
-        await supabase.from("user_event_signals").upsert({ user_id: authUserId, event_id: event.id, signal: "saved" });
-      }
-      await loadSupabaseSignals(authUserId);
-      return;
-    }
-    setSavedIds((ids) => (ids.includes(event.id) ? ids.filter((id) => id !== event.id) : [...ids, event.id]));
-    setAvailableUsers((items) =>
-      items.map((item) =>
-        item.id === viewerWithState.id
-          ? {
-              ...item,
-              savedEventIds: item.savedEventIds.includes(event.id)
-                ? item.savedEventIds.filter((id) => id !== event.id)
-                : [...item.savedEventIds, event.id]
-            }
-          : item
-      )
-    );
-  }
-
   async function sendChat(prompt = chatInput) {
     const trimmed = prompt.trim();
     if (!trimmed || chatLoading) return;
+    const history = chatMessages;
     setChatMessages((messages) => [...messages, { role: "user", text: trimmed }]);
     setChatInput("");
     setChatLoading(true);
@@ -534,7 +525,7 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: trimmed, user: viewerWithState })
+        body: JSON.stringify({ message: trimmed, user: viewerWithState, history: history.slice(-8) })
       });
       if (!response.ok) throw new Error("Chat request failed");
       const data = (await response.json()) as { answer?: string; events?: Array<{ title: string }> };
@@ -603,9 +594,72 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
     loginAs(nextUser);
   }
 
-  async function createEvent(_formData: FormData) {
-    void _formData;
-    setAuthNotice("Manual event creation is disabled now. Evantor AI only shows events pulled from live public sources with real URLs.");
+  async function createEvent(formData: FormData) {
+    const title = String(formData.get("title") || "").trim();
+    const category = String(formData.get("category") || "Community") as EventCategory;
+    const city = String(formData.get("city") || viewerWithState.location.city).trim() || viewerWithState.location.city;
+    const address = String(formData.get("address") || city).trim() || city;
+    const date = String(formData.get("date") || "");
+    const time = String(formData.get("time") || "18:00");
+    const description = String(formData.get("description") || "").trim() || `${title} in ${city}.`;
+    const capacity = Math.max(1, Number(formData.get("capacity") || 100));
+    const price = Math.max(0, Number(formData.get("price") || 0));
+    if (!title || !date) return;
+
+    const cityLocation = locationForCity(city, viewerWithState.location);
+    const publishLocation = { ...cityLocation, label: cityLocation.label ?? city };
+    const startsAt = new Date(`${date}T${time}:00`).toISOString();
+    const endsAt = new Date(new Date(startsAt).getTime() + 2 * 60 * 60 * 1000).toISOString();
+    const organizerId = authUserId ?? userOrganizerId;
+    const eventId = authUserId && typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `evt_${Date.now()}`;
+    const eventItem: EventItem = {
+      id: eventId,
+      organizerId,
+      title,
+      description,
+      image: imageForCategory(category),
+      category,
+      tags: ["organizer-upload", city.toLowerCase(), category.toLowerCase()],
+      startsAt,
+      endsAt,
+      city: cityLocation.city,
+      address,
+      lat: cityLocation.lat,
+      lng: cityLocation.lng,
+      price,
+      capacity,
+      booked: 0,
+      interested: Math.max(12, Math.round(capacity * 0.18)),
+      views: Math.max(80, capacity * 3),
+      clicks: Math.max(10, Math.round(capacity * 0.35)),
+      visibility: "public",
+      refundPolicy: "Contact the organizer for refund details.",
+      officialDetails: ["Organizer-published event", `Visible in ${cityLocation.city} until the event date passes.`],
+      comments: []
+    };
+
+    if (supabase && authUserId) {
+      const { error } = await supabase.from("events").insert(eventToRow(eventItem, authUserId));
+      if (error) {
+        setAuthNotice(error.message);
+        return;
+      }
+      await loadSupabaseEvents(authUserId);
+    } else {
+      setOrganizerHistoryEvents((items) => [eventItem, ...items]);
+    }
+
+    if (!isExpired(eventItem)) {
+      setMode("customer");
+      setActiveView("timeline");
+      setQuery("");
+      setCategory("All");
+      setPrice("All");
+      setActiveFilters([]);
+      updateLocation(publishLocation, `${title} is now published in ${cityLocation.city}. The timeline has switched to that city so you can see it.`);
+      setAppEvents((items) => mergeEvents([eventItem], items));
+    }
+    setAuthNotice(`${title} is published for ${cityLocation.city}. It will disappear from discovery after the event date, but stay in organizer history.`);
   }
 
   async function sendFriendMessage(friendId: string, text: string) {
@@ -659,7 +713,7 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
           avatar: initials(name),
           city,
           budget,
-          interests
+          interests: updated.interests
         })
         .eq("id", authUserId);
       await loadSupabaseProfiles(authUserId);
@@ -757,6 +811,14 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
     if (error) setAuthNotice(error.message);
   }
 
+  function continueAsGuest() {
+    setActiveUser(guestUser);
+    setActiveView("timeline");
+    setSelectedEventId(null);
+    setAuthOpen(false);
+    setAuthNotice("");
+  }
+
   async function setAppMode(nextMode: "customer" | "organizer") {
     setMode(nextMode);
     if (supabase && authUserId) {
@@ -764,63 +826,75 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
     }
   }
 
+  const appShellClasses =
+    activeView === "chat"
+      ? `mx-auto grid max-w-[1500px] gap-0 px-0 pb-0 pt-0 sm:gap-5 sm:px-4 sm:py-5 lg:gap-5 ${
+          selectedEvent ? "lg:grid-cols-[256px_minmax(0,1fr)_368px]" : "lg:grid-cols-[256px_minmax(0,1fr)]"
+        }`
+      : `mx-auto grid max-w-[1500px] gap-5 px-3 pb-28 pt-4 sm:px-4 sm:py-5 lg:pb-5 ${
+          selectedEvent ? "lg:grid-cols-[256px_minmax(0,1fr)_368px]" : "lg:grid-cols-[256px_minmax(0,1fr)]"
+        }`;
+
   return (
     <main className="min-h-screen">
-      <TopBar
-        mode={mode}
-        setMode={setAppMode}
-        theme={theme}
-        toggleTheme={toggleTheme}
-        user={activeUser}
-        notifications={notifications}
-        notificationsOpen={notificationsOpen}
-        friendsOpen={friendsOpen}
-        unreadCount={unreadCount}
-        readNotificationIds={readNotificationIds}
-        users={availableUsers}
-        viewer={viewerWithState}
-        friendIds={friendIds}
-        sentFriendRequestIds={sentFriendRequestIds}
-        incomingFriendRequestIds={incomingFriendRequestIds}
-        setNotificationsOpen={setNotificationsOpen}
-        setFriendsOpen={setFriendsOpen}
-        markNotificationRead={(id) => setReadNotificationIds((ids) => (ids.includes(id) ? ids : [...ids, id]))}
-        markAllNotificationsRead={() => setReadNotificationIds(notifications.map((notification) => notification.id))}
-        sendFriendRequest={sendFriendRequest}
-        acceptFriendRequest={acceptFriendRequest}
-        removeFriend={removeFriend}
-        onOpenProfile={() => {
-          setActiveView("profile");
-          setFriendsOpen(false);
-        }}
-        onOpenMit={() => {
-          setActiveView("mit");
-          setFriendsOpen(false);
-          setNotificationsOpen(false);
-        }}
-        onOpenAuth={(nextMode) => {
-          setAuthMode(nextMode);
-          setAuthOpen(true);
-        }}
-      />
+      <div className={activeView === "chat" ? "hidden lg:block" : ""}>
+        <TopBar
+          mode={mode}
+          setMode={setAppMode}
+          theme={theme}
+          toggleTheme={toggleTheme}
+          user={activeUser}
+          notifications={notifications}
+          notificationsOpen={notificationsOpen}
+          friendsOpen={friendsOpen}
+          unreadCount={unreadCount}
+          readNotificationIds={readNotificationIds}
+          users={availableUsers}
+          viewer={viewerWithState}
+          friendIds={friendIds}
+          sentFriendRequestIds={sentFriendRequestIds}
+          incomingFriendRequestIds={incomingFriendRequestIds}
+          setNotificationsOpen={setNotificationsOpen}
+          setFriendsOpen={setFriendsOpen}
+          markNotificationRead={(id) => setReadNotificationIds((ids) => (ids.includes(id) ? ids : [...ids, id]))}
+          markAllNotificationsRead={() => setReadNotificationIds(notifications.map((notification) => notification.id))}
+          sendFriendRequest={sendFriendRequest}
+          acceptFriendRequest={acceptFriendRequest}
+          removeFriend={removeFriend}
+          onOpenProfile={() => {
+            setActiveView("profile");
+            setFriendsOpen(false);
+          }}
+          onOpenMit={() => {
+            setActiveView("mit");
+            setFriendsOpen(false);
+            setNotificationsOpen(false);
+          }}
+          onOpenAuth={(nextMode) => {
+            setAuthMode(nextMode);
+            setAuthOpen(true);
+          }}
+        />
+      </div>
       {!activeUser ? (
         <section className="mx-auto max-w-xl px-4 py-16 text-center sm:py-24">
           <div className="panel rounded-md p-6 sm:p-8">
-            <Image src="/evantor-ai-logo.svg" alt="Evantor AI logo" width={76} height={76} priority className="mx-auto h-20 w-20 rounded-[24px]" />
+            <Image src="/evento-logo.png" alt="Evantor AI logo" width={76} height={76} priority className="mx-auto h-20 w-20" />
             <h2 className="mt-5 text-2xl font-semibold tracking-tight">Sign in to Evantor AI</h2>
             <p className="mt-2 text-sm leading-6 text-slate-500">
-              Real profiles only. Sign in with Google to follow people, send requests, create events, receive notifications, and message in real time.
+              Sign in with Google for a real profile, or continue as guest to explore the app experience.
             </p>
             {authNotice ? <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">{authNotice}</p> : null}
             <button onClick={signInWithGoogle} className="mt-6 w-full rounded-md bg-slate-950 px-4 py-3 text-sm font-semibold text-white">
               Continue with Google
             </button>
+            <button onClick={continueAsGuest} className="mt-3 w-full rounded-md border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-950 hover:bg-slate-50">
+              Continue as guest
+            </button>
           </div>
         </section>
       ) : (
-      <div className={`mx-auto grid max-w-[1500px] gap-5 px-3 pb-28 pt-4 sm:px-4 sm:py-5 lg:pb-5 ${
-        selectedEvent ? "lg:grid-cols-[248px_minmax(0,1fr)_368px]" : "lg:grid-cols-[248px_minmax(0,1fr)]"
-      }`}>
+      <div className={appShellClasses}>
         <Sidebar activeView={activeView} setActiveView={setActiveView} mode={mode} />
 
         <section className="min-w-0">
@@ -836,8 +910,6 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
               setPrice={setPrice}
               query={query}
               setQuery={setQuery}
-              savedIds={savedIds}
-              onSave={toggleSave}
               activeFilters={activeFilters}
               toggleFilter={toggleFilter}
               locationNotice={locationNotice}
@@ -850,7 +922,10 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
               friendIds={friendIds}
             />
           )}
-          {mode === "customer" && activeView === "map" && <MapView events={appEvents} user={viewerWithState} setSelectedEventId={setSelectedEventId} />}
+          {mode === "customer" && activeView === "map" && <MapMeasureView events={appEvents} user={viewerWithState} setSelectedEventId={setSelectedEventId} />}
+          {mode === "organizer" && activeView === "map" && (
+            <OrganizerMapView events={appEvents} organizerEvents={organizerEvents} user={viewerWithState} setSelectedEventId={setSelectedEventId} />
+          )}
           {activeView === "profile" && (
             <ProfileView
               user={viewerWithState}
@@ -860,11 +935,20 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
               users={availableUsers}
               friendIds={friendIds}
               messages={friendMessages}
-              savedCount={savedIds.length}
+              organizerEvents={organizerHistoryEvents.filter((event) => event.organizerId === userOrganizerId)}
+              bookedCount={bookedIds.length}
               friendCount={friendIds.length}
               onSaveProfile={updateProfile}
-              onSendFriendMessage={sendFriendMessage}
               onLogout={logout}
+            />
+          )}
+          {activeView === "messages" && (
+            <MessagesView
+              user={viewerWithState}
+              users={availableUsers}
+              friendIds={friendIds}
+              messages={friendMessages}
+              onSendFriendMessage={sendFriendMessage}
             />
           )}
           {activeView === "mit" && (
@@ -878,10 +962,20 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
               }}
             />
           )}
-          {mode === "organizer" && activeView !== "chat" && activeView !== "admin" && activeView !== "profile" && activeView !== "mit" && (
+          {mode === "organizer" && activeView !== "chat" && activeView !== "admin" && activeView !== "profile" && activeView !== "messages" && activeView !== "mit" && activeView !== "map" && (
             <OrganizerDashboard events={organizerEvents} totals={totals} prediction={prediction} assistant={assistant} onCreateEvent={createEvent} />
           )}
-          {activeView === "chat" && <Chatbot messages={chatMessages} input={chatInput} setInput={setChatInput} send={sendChat} mode={mode} loading={chatLoading} />}
+          {activeView === "chat" && (
+            <Chatbot
+              messages={chatMessages}
+              input={chatInput}
+              setInput={setChatInput}
+              send={sendChat}
+              mode={mode}
+              loading={chatLoading}
+              onBack={() => setActiveView("timeline")}
+            />
+          )}
           {activeView === "admin" && <AdminPanel events={appEvents} organizers={organizers} />}
         </section>
 
@@ -893,8 +987,6 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
             user={viewerWithState}
             similar={similar}
             prediction={selectedPrediction}
-            saved={savedIds.includes(selectedEvent.id)}
-            onSave={() => toggleSave(selectedEvent)}
             onClose={() => setSelectedEventId(null)}
           />
         ) : null}
@@ -909,11 +1001,13 @@ export function EventPlatform({ user, users, events, organizers, similar, predic
           onLogin={loginAs}
           onCreate={createAccount}
           onGoogleLogin={signInWithGoogle}
+          onGuest={continueAsGuest}
           authNotice={authNotice}
           onClose={() => setAuthOpen(false)}
         />
       )}
-      <MobileNav activeView={activeView} setActiveView={setActiveView} mode={mode} />
+      {activeUser && activeView !== "chat" ? <FloatingChatButton active={false} mode={mode} onClick={() => setActiveView("chat")} /> : null}
+      {activeUser && activeView !== "chat" ? <MobileNav activeView={activeView} setActiveView={setActiveView} mode={mode} /> : null}
     </main>
   );
 }
@@ -927,28 +1021,29 @@ function MobileNav({
   setActiveView: (view: AppView) => void;
   mode: "customer" | "organizer";
 }) {
+  const activeClasses = mode === "customer" ? "bg-[#0095f6] text-white shadow-sm" : "bg-violet-600 text-white shadow-sm";
   const items = [
     { id: "timeline", label: mode === "customer" ? "Feed" : "Create", icon: CalendarDays },
+    { id: "messages", label: "Messages", icon: MessageSquare },
     { id: "map", label: "Map", icon: MapPin },
-    { id: "profile", label: "Profile", icon: UserRound },
-    { id: "chat", label: "AI Chat", icon: Bot }
+    { id: "profile", label: "Profile", icon: UserRound }
   ] as const;
 
   return (
-    <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/92 px-2 pt-2 shadow-[0_-18px_44px_rgba(15,23,42,0.10)] backdrop-blur-xl lg:hidden">
-      <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
+    <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-2 pt-2 shadow-[0_-18px_44px_rgba(15,23,42,0.10)] backdrop-blur-xl lg:hidden">
+      <div className="mx-auto grid h-16 max-w-md grid-cols-4 gap-1">
         {items.map((item) => {
           const Icon = item.icon;
           return (
             <button
               key={item.id}
               onClick={() => setActiveView(item.id)}
-              className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-md text-[11px] font-semibold ${
-                activeView === item.id ? "bg-slate-950 text-white shadow-sm" : "text-slate-500"
-              }`}
+              className={`flex h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-1 text-[11px] font-semibold leading-none ${activeView === item.id ? activeClasses : "text-slate-500"}`}
             >
-              <Icon size={18} />
-              {item.label}
+              <span className="grid h-6 w-6 shrink-0 place-items-center">
+                <Icon size={18} />
+              </span>
+              <span className="block w-full truncate text-center">{item.label}</span>
             </button>
           );
         })}
@@ -957,12 +1052,47 @@ function MobileNav({
   );
 }
 
-function DismissibleLayer({ children, onDismiss }: { children: React.ReactNode; onDismiss: () => void }) {
+function FloatingChatButton({
+  active,
+  mode,
+  onClick
+}: {
+  active: boolean;
+  mode: "customer" | "organizer";
+  onClick: () => void;
+}) {
+  const color = mode === "customer" ? "bg-[#0095f6]" : "bg-violet-600";
+
+  return (
+    <button
+      onClick={onClick}
+      className={`fixed bottom-24 right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full text-white shadow-[0_12px_34px_rgba(15,23,42,0.28)] transition hover:-translate-y-0.5 sm:bottom-6 sm:right-6 ${
+        active ? color : "bg-slate-950"
+      }`}
+      aria-label="Open AI chat"
+      title="AI chat"
+    >
+      <Bot size={24} />
+      <span className="absolute -right-1 -top-1 h-4 w-4 rounded-full border-2 border-white bg-emerald-400" />
+    </button>
+  );
+}
+
+function DismissibleLayer({
+  children,
+  onDismiss,
+  ignoreRefs = []
+}: {
+  children: React.ReactNode;
+  onDismiss: () => void;
+  ignoreRefs?: Array<React.RefObject<HTMLElement | null>>;
+}) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
-      if (!ref.current || ref.current.contains(event.target as Node)) return;
+      const target = event.target as Node;
+      if (!ref.current || ref.current.contains(target) || ignoreRefs.some((ignoreRef) => ignoreRef.current?.contains(target))) return;
       onDismiss();
     }
 
@@ -976,7 +1106,7 @@ function DismissibleLayer({ children, onDismiss }: { children: React.ReactNode; 
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [onDismiss]);
+  }, [ignoreRefs, onDismiss]);
 
   return <div ref={ref}>{children}</div>;
 }
@@ -1034,12 +1164,27 @@ function TopBar({
   onOpenMit: () => void;
   onOpenAuth: (mode: "login" | "create") => void;
 }) {
+  const friendsButtonRef = useRef<HTMLButtonElement>(null);
+  const notificationsButtonRef = useRef<HTMLButtonElement>(null);
+  const modeAccent =
+    mode === "customer"
+      ? {
+          active: "bg-[#0095f6] text-white shadow-sm",
+          inactive: "text-slate-600 hover:text-[#0095f6]",
+          shell: "border-[#0095f6]/20 bg-sky-50/70"
+        }
+      : {
+          active: "bg-violet-600 text-white shadow-sm",
+          inactive: "text-slate-600 hover:text-violet-700",
+          shell: "border-violet-200 bg-violet-50/70"
+        };
+
   return (
-    <header className="safe-top sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
+    <header className={`safe-top sticky top-0 z-20 border-b bg-white/95 backdrop-blur-xl ${mode === "organizer" ? "border-violet-200" : "border-slate-200"}`}>
       <div className="mx-auto flex max-w-[1500px] items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4 sm:py-3.5">
         <div className="mr-auto min-w-0">
             <div className="flex min-w-0 items-center gap-2.5">
-              <Image src="/evantor-ai-logo.svg" alt="Evantor AI logo" width={42} height={42} priority className="h-10 w-10 shrink-0 rounded-[14px]" />
+              <Image src="/evento-logo.png" alt="Evantor AI logo" width={42} height={42} priority className="h-10 w-10 shrink-0" />
               <div className="min-w-0 leading-tight">
                 <h1 className="bg-gradient-to-tr from-[#f58529] via-[#dd2a7b] to-[#515bd4] bg-clip-text text-xl font-semibold tracking-tight text-transparent sm:text-2xl">
                   Evantor AI
@@ -1048,15 +1193,15 @@ function TopBar({
               </div>
             </div>
         </div>
-        {user ? <div className="hidden rounded-md border border-slate-200 bg-slate-50 p-1 sm:flex">
+        {user ? <div className={`hidden rounded-md border p-1 sm:flex ${modeAccent.shell}`}>
           <button
-            className={`rounded px-3 py-1.5 text-sm font-medium ${mode === "customer" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-950"}`}
+            className={`rounded px-3 py-1.5 text-sm font-medium ${mode === "customer" ? modeAccent.active : modeAccent.inactive}`}
             onClick={() => setMode("customer")}
           >
             Customer
           </button>
           <button
-            className={`rounded px-3 py-1.5 text-sm font-medium ${mode === "organizer" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-950"}`}
+            className={`rounded px-3 py-1.5 text-sm font-medium ${mode === "organizer" ? modeAccent.active : modeAccent.inactive}`}
             onClick={() => setMode("organizer")}
           >
             Organizer
@@ -1081,6 +1226,7 @@ function TopBar({
         </button>
         <div className="relative">
           <button
+            ref={friendsButtonRef}
             onClick={() => {
               setFriendsOpen(!friendsOpen);
               setNotificationsOpen(false);
@@ -1096,7 +1242,7 @@ function TopBar({
             ) : null}
           </button>
           {friendsOpen ? (
-            <DismissibleLayer onDismiss={() => setFriendsOpen(false)}>
+            <DismissibleLayer onDismiss={() => setFriendsOpen(false)} ignoreRefs={[friendsButtonRef]}>
               <FriendsPanel
                 users={users}
                 viewer={viewer}
@@ -1113,6 +1259,7 @@ function TopBar({
         </div>
         <div className="relative">
           <button
+            ref={notificationsButtonRef}
             onClick={() => {
               setNotificationsOpen(!notificationsOpen);
               setFriendsOpen(false);
@@ -1128,7 +1275,7 @@ function TopBar({
             ) : null}
           </button>
           {notificationsOpen ? (
-            <DismissibleLayer onDismiss={() => setNotificationsOpen(false)}>
+            <DismissibleLayer onDismiss={() => setNotificationsOpen(false)} ignoreRefs={[notificationsButtonRef]}>
               <div className="panel fixed inset-x-3 top-[72px] max-h-[75dvh] overflow-hidden rounded-md sm:absolute sm:inset-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[min(92vw,380px)]">
                 <div className="flex items-center justify-between border-b border-slate-100 p-3">
                   <div>
@@ -1311,6 +1458,7 @@ function FriendRow({ person, meta, children }: { person: UserProfile; meta: stri
 
 function RealAuthDialog({
   onGoogleLogin,
+  onGuest,
   authNotice,
   onClose
 }: {
@@ -1321,6 +1469,7 @@ function RealAuthDialog({
   onLogin: (user: UserProfile) => void;
   onCreate: (formData: FormData) => void;
   onGoogleLogin: () => void;
+  onGuest: () => void;
   authNotice: string;
   onClose: () => void;
 }) {
@@ -1345,6 +1494,9 @@ function RealAuthDialog({
           <button onClick={onGoogleLogin} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md bg-slate-950 px-3 py-3 text-sm font-semibold text-white">
             <LogIn size={16} />
             Continue with Google
+          </button>
+          <button onClick={onGuest} className="mt-3 w-full rounded-md border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-950 hover:bg-slate-50">
+            Continue as guest
           </button>
         </div>
       </div>
@@ -1507,7 +1659,7 @@ function AuthDialog({
             />
 
             <p className="rounded-md bg-slate-50 p-3 text-xs text-slate-600">
-              Your first feed uses location + these selected interests. As you save, book, search, add friends, and follow organizers, collaborative filtering gradually takes over.
+              Your first feed uses location + these selected interests. As you book, search, add friends, and follow organizers, collaborative filtering gradually takes over.
             </p>
             <button className="premium-ring min-h-11 w-full rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Create account</button>
           </form>
@@ -1522,34 +1674,39 @@ function Sidebar({
   setActiveView,
   mode
 }: {
-  activeView: string;
+  activeView: AppView;
   setActiveView: (view: AppView) => void;
   mode: "customer" | "organizer";
 }) {
+  const activeClasses = mode === "customer" ? "bg-[#0095f6] text-white" : "bg-violet-600 text-white";
+  const inactiveClasses = mode === "customer" ? "text-slate-600 hover:bg-sky-50 hover:text-[#0095f6]" : "text-slate-600 hover:bg-violet-50 hover:text-violet-700";
   const items = [
     { id: "timeline", label: mode === "customer" ? "Timeline" : "Create", icon: CalendarDays },
+    { id: "messages", label: "Messages", icon: MessageSquare },
     { id: "map", label: "Map", icon: MapPin },
     { id: "profile", label: "Profile", icon: UserRound },
     { id: "mit", label: "MIT Events", icon: CalendarDays },
-    { id: "chat", label: "AI Chat", icon: Bot },
     { id: "admin", label: "Admin", icon: ShieldCheck }
   ] as const;
 
   return (
     <aside className="hidden lg:sticky lg:top-[82px] lg:block lg:h-[calc(100vh-98px)]">
-      <nav className="panel flex gap-2 overflow-x-auto rounded-md p-2 lg:flex-col">
+      <nav className="group/sidebar relative z-30 flex h-full w-20 flex-col gap-2 overflow-hidden bg-transparent p-2 transition-[width] duration-200 ease-out hover:w-64 focus-within:w-64">
         {items.map((item) => {
           const Icon = item.icon;
           return (
             <button
               key={item.id}
               onClick={() => setActiveView(item.id)}
-              className={`flex min-w-fit items-center gap-2 rounded-md px-3 py-2 text-sm font-medium ${
-                activeView === item.id ? "premium-ring bg-slate-950 text-white" : "text-slate-600 hover:-translate-y-0.5 hover:bg-slate-100 hover:text-slate-950"
+              className={`flex min-h-12 w-full items-center gap-4 overflow-hidden rounded-md px-3 text-sm font-semibold ${
+                activeView === item.id ? activeClasses : inactiveClasses
               }`}
+              aria-label={item.label}
             >
-              <Icon size={17} />
-              {item.label}
+              <Icon className="shrink-0" size={22} />
+              <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover/sidebar:max-w-40 group-hover/sidebar:opacity-100 group-focus-within/sidebar:max-w-40 group-focus-within/sidebar:opacity-100">
+                {item.label}
+              </span>
             </button>
           );
         })}
@@ -1569,8 +1726,6 @@ function TimelineView({
   setPrice,
   query,
   setQuery,
-  savedIds,
-  onSave,
   activeFilters,
   toggleFilter,
   locationNotice,
@@ -1592,8 +1747,6 @@ function TimelineView({
   setPrice: (price: "All" | "Free" | "Paid") => void;
   query: string;
   setQuery: (query: string) => void;
-  savedIds: string[];
-  onSave: (event: EventItem) => void;
   activeFilters: TimelineFilter[];
   toggleFilter: (filter: TimelineFilter) => void;
   locationNotice: string;
@@ -1636,7 +1789,7 @@ function TimelineView({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-[760px] space-y-4">
       <div className="panel rounded-md p-3 sm:p-4">
         <div className="flex flex-col gap-3 md:flex-row">
           <label className="relative flex-1">
@@ -1792,18 +1945,12 @@ function TimelineView({
                 <span>{event.sourceUrl ? "Verified source URL" : "Source URL unavailable"}</span>
                 <span>{event.views > 0 ? `${event.views.toLocaleString()} source views` : "Views not reported"}</span>
               </div>
-              <div className="flex gap-2">
-                <button onClick={() => onSave(event)} className="flex min-h-11 items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium shadow-sm hover:-translate-y-0.5 hover:border-rose-200">
-                  <Heart size={16} className={savedIds.includes(event.id) ? "fill-rose-600 text-rose-600" : ""} />
-                  Save
-                </button>
-                {event.sourceUrl ? (
-                  <a href={event.sourceUrl} target="_blank" rel="noreferrer" className="premium-ring flex min-h-11 items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:-translate-y-0.5">
-                    <ExternalLink size={16} />
-                    Official source
-                  </a>
-                ) : null}
-              </div>
+              {event.sourceUrl ? (
+                <a href={event.sourceUrl} target="_blank" rel="noreferrer" className="premium-ring flex min-h-11 items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:-translate-y-0.5">
+                  <ExternalLink size={16} />
+                  Official source
+                </a>
+              ) : null}
             </div>
           </article>
         ))}
@@ -1819,8 +1966,6 @@ function EventDetail({
   user,
   similar,
   prediction,
-  saved,
-  onSave,
   onClose
 }: {
   event: EventItem;
@@ -1829,8 +1974,6 @@ function EventDetail({
   user: UserProfile;
   similar: Recommendation[];
   prediction: CrowdPrediction;
-  saved: boolean;
-  onSave: () => void;
   onClose: () => void;
 }) {
   return (
@@ -1863,11 +2006,7 @@ function EventDetail({
             <Info icon={MapPin} text={`${event.address} · ${formatDistance(distanceKm(user.location, event))}`} />
             <Info icon={Ticket} text={event.capacity > 0 ? `${event.capacity - event.booked} remaining of ${event.capacity}` : "Capacity not reported by source"} />
           </div>
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            <button onClick={onSave} className="flex min-h-11 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium">
-              <Heart size={16} className={saved ? "fill-rose-600 text-rose-600" : ""} />
-              Save
-            </button>
+          <div className="mt-4 grid gap-2">
             {event.sourceUrl ? (
               <a href={event.sourceUrl} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white">
                 <ExternalLink size={16} />
@@ -1939,12 +2078,14 @@ function EventDetail({
         <p className="mt-3 text-xs text-slate-500">
           Forecast uses official start times where available, venue scale, booking ratio, interest volume, click intent, price status, and event-type attendance patterns.
         </p>
-        <div className="mt-4 h-32">
+        <div className="mt-4 aspect-[16/9] min-h-40 overflow-hidden rounded-md border border-slate-100 bg-gradient-to-br from-slate-50 to-teal-50/50 p-3">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={prediction.heatmap}>
-              <XAxis dataKey="zone" hide />
-              <Tooltip />
-              <Bar dataKey="intensity" fill="#0f766e" radius={[4, 4, 0, 0]} />
+            <BarChart data={prediction.heatmap} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke="#dbeafe" strokeDasharray="4 4" />
+              <XAxis dataKey="zone" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#64748b" }} />
+              <YAxis hide domain={[0, 100]} />
+              <Tooltip cursor={{ fill: "rgba(15, 118, 110, 0.08)" }} contentStyle={{ borderRadius: 8, borderColor: "#dbeafe", fontSize: 12 }} />
+              <Bar dataKey="intensity" fill="#0f766e" radius={[6, 6, 2, 2]} barSize={28} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -1980,7 +2121,7 @@ function OrganizerDashboard({
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 className="text-2xl font-semibold">Organizer command center</h2>
-            <p className="text-sm text-slate-500">Live source management. Analytics stay at zero until a verified source reports them.</p>
+            <p className="text-sm text-slate-500">Publish city events, track active listings, and keep history after dates pass.</p>
           </div>
           <button
             onClick={() => document.getElementById("create-event-form")?.scrollIntoView({ behavior: "smooth", block: "start" })}
@@ -2004,7 +2145,7 @@ function OrganizerDashboard({
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="font-semibold">Create event</h3>
-            <p className="text-sm text-slate-500">Manual publishing is disabled. Evantor AI only shows live public-source events with real URLs.</p>
+            <p className="text-sm text-slate-500">Uploaded events appear in the selected city until the event date passes, then move to organizer history.</p>
           </div>
           <button className="hidden rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white sm:block">Publish</button>
         </div>
@@ -2023,7 +2164,7 @@ function OrganizerDashboard({
           </label>
           <label className="block text-sm font-medium text-slate-700">
             City
-            <input name="city" required placeholder="Melbourne" className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-base outline-none focus:border-teal-700 sm:text-sm" />
+            <input name="city" required defaultValue="Melbourne" placeholder="Melbourne" className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-base outline-none focus:border-teal-700 sm:text-sm" />
           </label>
           <label className="block text-sm font-medium text-slate-700">
             Venue / address
@@ -2064,15 +2205,25 @@ function OrganizerDashboard({
         <div className="panel rounded-md p-4">
           <h3 className="font-semibold">Demand forecast</h3>
           {hasSourceAnalytics ? (
-            <div className="mt-4 h-72">
+            <div className="mt-4 aspect-[16/9] min-h-72 overflow-hidden rounded-md border border-slate-100 bg-gradient-to-br from-slate-50 via-white to-violet-50/60 p-3">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={prediction.demandForecast}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis dataKey="label" />
-                  <YAxis />
-                  <Tooltip />
-                  <Area type="monotone" dataKey="joins" stroke="#0f766e" fill="#ccfbf1" />
-                  <Area type="monotone" dataKey="revenue" stroke="#7c3aed" fill="#ede9fe" />
+                <AreaChart data={prediction.demandForecast} margin={{ top: 12, right: 18, left: 0, bottom: 4 }}>
+                  <defs>
+                    <linearGradient id="joinsFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#0f766e" stopOpacity={0.32} />
+                      <stop offset="95%" stopColor="#0f766e" stopOpacity={0.02} />
+                    </linearGradient>
+                    <linearGradient id="revenueFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#7c3aed" stopOpacity={0.24} />
+                      <stop offset="95%" stopColor="#7c3aed" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid vertical={false} strokeDasharray="4 4" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#64748b" }} />
+                  <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#64748b" }} width={44} />
+                  <Tooltip contentStyle={{ borderRadius: 8, borderColor: "#e2e8f0", fontSize: 12 }} />
+                  <Area type="monotone" dataKey="joins" stroke="#0f766e" strokeWidth={3} fill="url(#joinsFill)" dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                  <Area type="monotone" dataKey="revenue" stroke="#7c3aed" strokeWidth={3} fill="url(#revenueFill)" dot={{ r: 3 }} activeDot={{ r: 5 }} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -2090,7 +2241,7 @@ function OrganizerDashboard({
         <div className="panel rounded-md p-4">
           <h3 className="font-semibold">Event management</h3>
           <div className="mt-3 divide-y divide-slate-100">
-            {events.map((event) => (
+            {events.length ? events.map((event) => (
               <div key={event.id} className="flex items-center gap-3 py-3">
                 <div className="relative h-14 w-16 overflow-hidden rounded">
                   <Image src={event.image} alt={event.title} fill className="object-cover" sizes="64px" />
@@ -2103,7 +2254,7 @@ function OrganizerDashboard({
                   <Settings size={16} />
                 </button>
               </div>
-            ))}
+            )) : <p className="rounded-md bg-slate-50 p-4 text-sm text-slate-500">Create an event to publish it into city discovery.</p>}
           </div>
         </div>
         <div className="panel rounded-md p-4">
@@ -2119,6 +2270,393 @@ function OrganizerDashboard({
             <Suggestion label="Source checks" value="No verified moderation score is connected yet." />
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function MapMeasureView({ events, user, setSelectedEventId }: { events: EventItem[]; user: UserProfile; setSelectedEventId: (id: string) => void }) {
+  const [zoom, setZoom] = useState(1);
+  const rankedEvents = useMemo(() => rankEvents(user, events), [events, user]);
+  const measuredEvents = useMemo(
+    () =>
+      rankedEvents
+        .map(({ event, score, reason }) => ({ event, score, reason, distance: distanceKm(user.location, event) }))
+        .sort((a, b) => a.distance - b.distance),
+    [rankedEvents, user.location]
+  );
+  const [selectedMeasureId, setSelectedMeasureId] = useState(measuredEvents[0]?.event.id ?? "");
+  const selected = measuredEvents.find(({ event }) => event.id === selectedMeasureId) ?? measuredEvents[0];
+  const topRanked = rankedEvents.slice(0, 8);
+  const bounds = useMemo(() => {
+    const points = [{ lat: user.location.lat, lng: user.location.lng }, ...events.map((event) => ({ lat: event.lat, lng: event.lng }))];
+    return {
+      minLat: Math.min(...points.map((point) => point.lat)),
+      maxLat: Math.max(...points.map((point) => point.lat)),
+      minLng: Math.min(...points.map((point) => point.lng)),
+      maxLng: Math.max(...points.map((point) => point.lng))
+    };
+  }, [events, user.location.lat, user.location.lng]);
+
+  function positionFor(point: { lat: number; lng: number }) {
+    const latRange = Math.max(0.01, bounds.maxLat - bounds.minLat);
+    const lngRange = Math.max(0.01, bounds.maxLng - bounds.minLng);
+    const left = 12 + ((point.lng - bounds.minLng) / lngRange) * 76;
+    const top = 88 - (12 + ((point.lat - bounds.minLat) / latRange) * 76);
+    return { left: `${Math.min(88, Math.max(12, left))}%`, top: `${Math.min(88, Math.max(12, top))}%` };
+  }
+
+  const userPosition = positionFor(user.location);
+  const selectedPosition = selected ? positionFor(selected.event) : null;
+  const walkingMinutes = selected ? Math.max(4, Math.round((selected.distance / 4.8) * 60)) : 0;
+  const drivingMinutes = selected ? Math.max(3, Math.round((selected.distance / 35) * 60)) : 0;
+  const visibleEvents = measuredEvents.slice(0, 18);
+
+  return (
+    <div className="space-y-4">
+      <div className="panel rounded-md p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#0095f6]">Customer map</p>
+            <h2 className="mt-1 text-2xl font-semibold">Ranked nearby events</h2>
+            <p className="mt-1 text-sm text-slate-500">Numbered pins match the AI ranking list, so you can see what is best and where it is.</p>
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center sm:min-w-[360px]">
+            <Metric label="Visible" value={visibleEvents.length.toString()} />
+            <Metric label="Nearest" value={selected ? formatDistance(measuredEvents[0]?.distance ?? 0) : "-"} />
+            <Metric label="City" value={user.location.label ?? user.location.city} />
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)_340px]">
+        <aside className="panel rounded-md p-3">
+          <p className="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">AI ranking</p>
+          <div className="space-y-2">
+            {topRanked.length ? (
+              topRanked.map(({ event, score, reason }, index) => {
+                const distance = distanceKm(user.location, event);
+                const active = selected?.event.id === event.id;
+                return (
+                  <button
+                    key={event.id}
+                    onClick={() => setSelectedMeasureId(event.id)}
+                    className={`w-full rounded-md border p-3 text-left transition ${
+                      active ? "border-[#0095f6] bg-sky-50 shadow-sm" : "border-slate-100 bg-white hover:border-slate-300 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-bold ${active ? "bg-[#0095f6] text-white" : "bg-slate-950 text-white"}`}>
+                        {index + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-950">{event.title}</span>
+                        <span className="mt-1 flex flex-wrap gap-1 text-[11px] font-semibold">
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">{score}% match</span>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">{formatDistance(distance)}</span>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">{displayPrice(event)}</span>
+                        </span>
+                        <span className="mt-2 line-clamp-2 text-xs leading-5 text-slate-500">{reason}</span>
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            ) : (
+              <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-500">Events will appear here after live city sources load.</p>
+            )}
+          </div>
+        </aside>
+
+        <div className="panel overflow-hidden rounded-none border-x-0 sm:rounded-md sm:border-x">
+          <div className="relative min-h-[calc(100dvh-236px)] overflow-hidden bg-[#e8f3ef] sm:min-h-[620px]">
+          <div
+            className="absolute inset-[-10%] transition-transform duration-200 ease-out"
+            style={{ transform: `scale(${zoom})`, transformOrigin: "center" }}
+          >
+            <div className="absolute inset-0 opacity-75 [background-image:linear-gradient(#c8ddd6_1px,transparent_1px),linear-gradient(90deg,#c8ddd6_1px,transparent_1px)] [background-size:44px_44px]" />
+            <div className="absolute left-[8%] top-[24%] h-24 w-[122%] -rotate-12 rounded-full border-y-[18px] border-white/75" />
+            <div className="absolute -left-[14%] top-[58%] h-20 w-[132%] rotate-[18deg] rounded-full border-y-[14px] border-white/75" />
+            <div className="absolute left-[54%] top-[-8%] h-[120%] w-24 rotate-[8deg] rounded-full border-x-[14px] border-white/55" />
+            {selectedPosition ? (
+              <div
+                className="absolute h-[3px] origin-left rounded-full bg-[#0095f6]/50"
+                style={{
+                  left: userPosition.left,
+                  top: userPosition.top,
+                  width: "34%",
+                  transform: `rotate(${Number.parseFloat(selectedPosition.top) > Number.parseFloat(userPosition.top) ? 24 : -24}deg)`
+                }}
+              />
+            ) : null}
+            <div className="absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-950 px-4 py-2 text-xs font-semibold text-white shadow-md ring-4 ring-white" style={userPosition}>
+              You
+            </div>
+            {visibleEvents.map(({ event, distance, score }) => {
+              const active = selected?.event.id === event.id;
+              const rank = topRanked.findIndex((item) => item.event.id === event.id) + 1;
+              return (
+                <button
+                  key={event.id}
+                  onClick={() => setSelectedMeasureId(event.id)}
+                  className={`absolute z-10 -translate-x-1/2 -translate-y-1/2 text-left shadow-md transition ${
+                    active ? "scale-110" : "hover:scale-105"
+                  }`}
+                  style={positionFor(event)}
+                  aria-label={`${event.title}, ${formatDistance(distance)} away`}
+                >
+                  <span className={`grid h-11 w-11 place-items-center rounded-full text-sm font-bold ring-4 ring-white sm:hidden ${active ? "bg-[#0095f6] text-white" : "bg-white text-[#0095f6]"}`}>
+                    {rank > 0 && rank <= 9 ? rank : <MapPin size={20} fill="currentColor" strokeWidth={2.5} />}
+                  </span>
+                  <span
+                    className={`hidden max-w-[210px] rounded-md px-3 py-2 text-xs ring-1 sm:block ${
+                      active ? "bg-[#0095f6] text-white ring-[#0095f6]" : "bg-white text-slate-800 ring-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-bold ${active ? "bg-white text-[#0095f6]" : "bg-slate-950 text-white"}`}>
+                        {rank > 0 && rank <= 9 ? rank : "•"}
+                      </span>
+                      <span className="truncate font-semibold">{event.title}</span>
+                    </span>
+                    <span className={active ? "mt-1 block text-white/80" : "mt-1 block text-slate-500"}>{score}% match · {formatDistance(distance)}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="absolute left-3 top-3 rounded-md bg-white/95 px-3 py-2 shadow-sm ring-1 ring-slate-200 backdrop-blur sm:hidden">
+            <p className="text-xs font-semibold text-slate-950">{user.location.label ?? user.location.city}</p>
+            <p className="text-[11px] text-slate-500">{visibleEvents.length} nearby events</p>
+          </div>
+          <div className="absolute right-3 top-3 overflow-hidden rounded-md bg-white shadow-md ring-1 ring-slate-200">
+            <button
+              onClick={() => setZoom((value) => Math.min(1.65, Number((value + 0.15).toFixed(2))))}
+              className="grid h-11 w-11 place-items-center border-b border-slate-100 text-slate-950"
+              aria-label="Zoom in"
+            >
+              <Plus size={18} />
+            </button>
+            <button
+              onClick={() => setZoom((value) => Math.max(0.85, Number((value - 0.15).toFixed(2))))}
+              className="grid h-11 w-11 place-items-center text-slate-950"
+              aria-label="Zoom out"
+            >
+              <Minus size={18} />
+            </button>
+          </div>
+
+          {selected ? (
+            <div className="absolute inset-x-3 bottom-3 rounded-md bg-white/96 p-3 shadow-xl ring-1 ring-slate-200 backdrop-blur sm:hidden">
+              <div className="flex items-start gap-3">
+                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#0095f6] text-white">
+                  <MapPin size={21} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-slate-950">{selected.event.title}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{formatDistance(selected.distance)} away | {drivingMinutes} min drive | {displayPrice(selected.event)}</p>
+                </div>
+              </div>
+              <button onClick={() => setSelectedEventId(selected.event.id)} className="mt-3 h-10 w-full rounded-md bg-slate-950 px-3 text-sm font-semibold text-white">
+                Open event details
+              </button>
+            </div>
+          ) : null}
+
+          <div className="no-scrollbar absolute inset-x-0 bottom-[112px] flex gap-2 overflow-x-auto px-3 pb-1 sm:hidden">
+            {topRanked.map(({ event, score }, index) => (
+              <button
+                key={event.id}
+                onClick={() => setSelectedMeasureId(event.id)}
+                className={`min-w-[178px] rounded-md px-3 py-2 text-left text-xs shadow-md ring-1 ${
+                  selected?.event.id === event.id ? "bg-[#0095f6] text-white ring-[#0095f6]" : "bg-white text-slate-800 ring-slate-200"
+                }`}
+              >
+                <span className="block truncate font-semibold">#{index + 1} {event.title}</span>
+                <span className={selected?.event.id === event.id ? "text-white/80" : "text-slate-500"}>{score}% match · {formatDistance(distanceKm(user.location, event))}</span>
+              </button>
+            ))}
+          </div>
+          </div>
+        </div>
+
+        <aside className="hidden space-y-4 xl:block">
+        <div className="panel rounded-md p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Selected event</p>
+          {selected ? (
+            <>
+              <h3 className="mt-2 text-lg font-semibold">{selected.event.title}</h3>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <Metric label="AI match" value={`${selected.score}%`} />
+                <Metric label="Distance" value={formatDistance(selected.distance)} />
+                <Metric label="Drive est." value={`${drivingMinutes} min`} />
+                <Metric label="Price" value={displayPrice(selected.event)} />
+              </div>
+              <div className="mt-4 rounded-md bg-sky-50 p-3 text-sm text-sky-950">{selected.reason}</div>
+              <div className="mt-4 space-y-2 text-sm text-slate-600">
+                <Info icon={MapPin} text={selected.event.address} />
+                <Info icon={CalendarDays} text={formatDate(selected.event.startsAt)} />
+                <Info icon={UserRound} text={`${walkingMinutes} min walk estimate`} />
+              </div>
+              <button onClick={() => setSelectedEventId(selected.event.id)} className="mt-4 w-full rounded-md bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white">
+                Open event details
+              </button>
+            </>
+          ) : (
+            <p className="mt-2 text-sm text-slate-500">No events are available to measure yet.</p>
+          )}
+        </div>
+        <div className="panel rounded-md p-3">
+          <p className="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Nearest events</p>
+          <div className="max-h-[360px] space-y-1 overflow-y-auto">
+            {measuredEvents.slice(0, 10).map(({ event, distance }) => (
+              <button
+                key={event.id}
+                onClick={() => setSelectedMeasureId(event.id)}
+                className={`w-full rounded-md px-3 py-2 text-left text-sm ${
+                  selected?.event.id === event.id ? "bg-[#0095f6] text-white" : "text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <span className="block truncate font-semibold">{event.title}</span>
+                <span className={selected?.event.id === event.id ? "text-white/75" : "text-slate-500"}>{formatDistance(distance)} away</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function OrganizerMapView({
+  events,
+  organizerEvents,
+  user,
+  setSelectedEventId
+}: {
+  events: EventItem[];
+  organizerEvents: EventItem[];
+  user: UserProfile;
+  setSelectedEventId: (id: string) => void;
+}) {
+  const sourceEvents = organizerEvents.length ? organizerEvents : events;
+  const rankedHotspots = useMemo(
+    () =>
+      [...sourceEvents]
+        .map((event) => ({
+          event,
+          demand: Math.round(event.views * 0.35 + event.clicks * 0.9 + event.booked * 2 + (event.capacity ? (event.booked / event.capacity) * 100 : 0)),
+          distance: distanceKm(user.location, event)
+        }))
+        .sort((a, b) => b.demand - a.demand)
+        .slice(0, 12),
+    [sourceEvents, user.location]
+  );
+  const bounds = useMemo(() => {
+    const points = [{ lat: user.location.lat, lng: user.location.lng }, ...sourceEvents.map((event) => ({ lat: event.lat, lng: event.lng }))];
+    return {
+      minLat: Math.min(...points.map((point) => point.lat)),
+      maxLat: Math.max(...points.map((point) => point.lat)),
+      minLng: Math.min(...points.map((point) => point.lng)),
+      maxLng: Math.max(...points.map((point) => point.lng))
+    };
+  }, [sourceEvents, user.location.lat, user.location.lng]);
+
+  function positionFor(point: { lat: number; lng: number }) {
+    const latRange = Math.max(0.01, bounds.maxLat - bounds.minLat);
+    const lngRange = Math.max(0.01, bounds.maxLng - bounds.minLng);
+    const left = 12 + ((point.lng - bounds.minLng) / lngRange) * 76;
+    const top = 88 - (12 + ((point.lat - bounds.minLat) / latRange) * 76);
+    return { left: `${Math.min(88, Math.max(12, left))}%`, top: `${Math.min(88, Math.max(12, top))}%` };
+  }
+
+  const top = rankedHotspots[0];
+  const totalDemand = rankedHotspots.reduce((sum, item) => sum + item.demand, 0);
+  const ownedLabel = organizerEvents.length ? "Your event locations" : "City demand preview";
+
+  return (
+    <div className="space-y-4">
+      <div className="panel rounded-md p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-violet-700">Organizer map</p>
+            <h2 className="mt-1 text-2xl font-semibold">Demand hotspots</h2>
+            <p className="mt-1 text-sm text-slate-500">{ownedLabel}. Bigger pins mean stronger demand from views, clicks, bookings, and capacity pressure.</p>
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center sm:min-w-[420px]">
+            <Metric label="Mapped events" value={rankedHotspots.length.toString()} />
+            <Metric label="Demand index" value={totalDemand.toLocaleString()} />
+            <Metric label="Top area" value={top?.event.city ?? user.location.city} />
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="panel overflow-hidden rounded-md">
+          <div className="relative min-h-[620px] overflow-hidden bg-[#f1ecff]">
+            <div className="absolute inset-0 opacity-75 [background-image:linear-gradient(#ddd6fe_1px,transparent_1px),linear-gradient(90deg,#ddd6fe_1px,transparent_1px)] [background-size:44px_44px]" />
+            <div className="absolute left-[5%] top-[24%] h-24 w-[124%] -rotate-12 rounded-full border-y-[18px] border-white/70" />
+            <div className="absolute -left-[8%] top-[58%] h-24 w-[125%] rotate-[16deg] rounded-full border-y-[16px] border-white/70" />
+            <div className="absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-950 px-4 py-2 text-xs font-semibold text-white shadow-md ring-4 ring-white" style={positionFor(user.location)}>
+              Base
+            </div>
+            {rankedHotspots.map(({ event, demand }, index) => {
+              const size = Math.min(86, Math.max(42, 36 + demand / Math.max(1, (top?.demand ?? demand)) * 46));
+              return (
+                <button
+                  key={event.id}
+                  onClick={() => setSelectedEventId(event.id)}
+                  className="absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-600 text-white shadow-xl ring-4 ring-white transition hover:scale-105"
+                  style={{ ...positionFor(event), width: size, height: size }}
+                  aria-label={`Open ${event.title}`}
+                >
+                  <span className="block text-sm font-bold">#{index + 1}</span>
+                  <span className="block text-[10px] font-semibold">{demand}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <aside className="space-y-4">
+          <div className="panel rounded-md p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Best hotspot</p>
+            {top ? (
+              <>
+                <h3 className="mt-2 text-lg font-semibold">{top.event.title}</h3>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  <Metric label="Demand" value={top.demand.toLocaleString()} />
+                  <Metric label="Distance" value={formatDistance(top.distance)} />
+                  <Metric label="Booked" value={top.event.booked.toLocaleString()} />
+                  <Metric label="Views" value={top.event.views.toLocaleString()} />
+                </div>
+                <button onClick={() => setSelectedEventId(top.event.id)} className="mt-4 w-full rounded-md bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white">
+                  Open event details
+                </button>
+              </>
+            ) : (
+              <p className="mt-2 rounded-md bg-slate-50 p-3 text-sm text-slate-500">Create an event or load city listings to populate the organizer map.</p>
+            )}
+          </div>
+          <div className="panel rounded-md p-3">
+            <p className="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Hotspot ranking</p>
+            <div className="max-h-[420px] space-y-2 overflow-y-auto">
+              {rankedHotspots.map(({ event, demand, distance }, index) => (
+                <button key={event.id} onClick={() => setSelectedEventId(event.id)} className="w-full rounded-md border border-slate-100 bg-white p-3 text-left hover:border-violet-200 hover:bg-violet-50">
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-violet-600 text-xs font-bold text-white">{index + 1}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-slate-950">{event.title}</span>
+                      <span className="mt-1 block text-xs text-slate-500">{formatDistance(distance)} · {event.booked.toLocaleString()} booked · demand {demand}</span>
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </aside>
       </div>
     </div>
   );
@@ -2146,6 +2684,109 @@ function MapView({ events, user, setSelectedEventId }: { events: EventItem[]; us
   );
 }
 
+function MessagesView({
+  user,
+  users,
+  friendIds,
+  messages,
+  onSendFriendMessage
+}: {
+  user: UserProfile;
+  users: UserProfile[];
+  friendIds: string[];
+  messages: FriendMessage[];
+  onSendFriendMessage: (friendId: string, text: string) => void;
+}) {
+  const friends = users.filter((person) => friendIds.includes(person.id));
+  const [selectedFriendId, setSelectedFriendId] = useState(friends[0]?.id ?? "");
+  const selectedFriend = friends.find((person) => person.id === selectedFriendId) ?? friends[0];
+  const selectedFriendMessages = selectedFriend
+    ? messages.filter((message) => message.fromId === selectedFriend.id || message.toId === selectedFriend.id)
+    : [];
+  const conversation = selectedFriend
+    ? messages.filter(
+        (message) =>
+          (message.fromId === user.id && message.toId === selectedFriend.id) ||
+          (message.fromId === selectedFriend.id && message.toId === user.id)
+      )
+    : [];
+
+  return (
+    <div className="mx-auto max-w-[960px] space-y-4">
+      <div className="panel rounded-md p-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-md bg-[#0095f6] text-white">
+            <MessageSquare size={20} />
+          </div>
+          <div>
+            <h2 className="text-2xl font-semibold">Messages</h2>
+            <p className="text-sm text-slate-500">Select a profile, then keep the conversation open here.</p>
+          </div>
+        </div>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+        <div className="panel rounded-md p-3">
+          <p className="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Profiles</p>
+          <div className="space-y-1">
+            {friends.length ? (
+              friends.map((friend) => {
+                const isSelected = selectedFriend?.id === friend.id;
+                const count = messages.filter((message) => message.fromId === friend.id || message.toId === friend.id).length;
+                return (
+                  <button
+                    key={friend.id}
+                    onClick={() => setSelectedFriendId(friend.id)}
+                    className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left ${
+                      isSelected ? "bg-[#0095f6] text-white" : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-sm font-semibold ${isSelected ? "bg-white/20" : "bg-slate-950 text-white"}`}>
+                      {friend.avatar}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold">{friend.name}</span>
+                      <span className={`block truncate text-xs ${isSelected ? "text-white/75" : "text-slate-500"}`}>
+                        {count ? `${count} message${count === 1 ? "" : "s"}` : friend.location.city}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })
+            ) : (
+              <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-500">Add friends first, then profiles will show here.</p>
+            )}
+          </div>
+        </div>
+        <div className="space-y-4">
+          {selectedFriend ? (
+            <div className="panel rounded-md p-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-md bg-slate-950 text-sm font-semibold text-white">{selectedFriend.avatar}</div>
+                <div className="min-w-0">
+                  <h3 className="truncate text-lg font-semibold">{selectedFriend.name}</h3>
+                  <p className="text-sm text-slate-500">
+                    {selectedFriend.location.city} | {selectedFriend.interests.slice(0, 3).join(", ")} | {selectedFriendMessages.length} message{selectedFriendMessages.length === 1 ? "" : "s"}
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : null}
+          <FriendChat
+            user={user}
+            friends={friends}
+            selectedFriend={selectedFriend}
+            selectedFriendId={selectedFriend?.id ?? ""}
+            setSelectedFriendId={setSelectedFriendId}
+            conversation={conversation}
+            onSend={onSendFriendMessage}
+            showFriendPicker={false}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function MitEventsView({
   events,
   loading,
@@ -2164,7 +2805,7 @@ function MitEventsView({
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-[#0095f6]">Melbourne Institute of Technology</p>
             <h2 className="mt-1 text-2xl font-semibold tracking-tight">MIT events</h2>
-            <p className="mt-1 text-sm text-slate-500">Pulled from MIT's Melbourne events page with daily refresh caching.</p>
+            <p className="mt-1 text-sm text-slate-500">Pulled from the MIT Melbourne events page with daily refresh caching.</p>
           </div>
           <button onClick={onRefresh} className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             Refresh
@@ -2213,10 +2854,10 @@ function ProfileView({
   users,
   friendIds,
   messages,
-  savedCount,
+  organizerEvents,
+  bookedCount,
   friendCount,
   onSaveProfile,
-  onSendFriendMessage,
   onLogout
 }: {
   user: UserProfile;
@@ -2226,47 +2867,53 @@ function ProfileView({
   users: UserProfile[];
   friendIds: string[];
   messages: FriendMessage[];
-  savedCount: number;
+  organizerEvents: EventItem[];
+  bookedCount: number;
   friendCount: number;
   onSaveProfile: (formData: FormData) => void;
-  onSendFriendMessage: (friendId: string, text: string) => void;
   onLogout: () => void;
 }) {
   const friends = users.filter((person) => friendIds.includes(person.id));
-  const [selectedFriendId, setSelectedFriendId] = useState(friends[0]?.id ?? "");
-  useEffect(() => {
-    if (!selectedFriendId && friends[0]) setSelectedFriendId(friends[0].id);
-  }, [friends, selectedFriendId]);
-  const selectedFriend = friends.find((person) => person.id === selectedFriendId) ?? friends[0];
-  const conversation = selectedFriend
-    ? messages.filter(
-        (message) =>
-          (message.fromId === user.id && message.toId === selectedFriend.id) ||
-          (message.fromId === selectedFriend.id && message.toId === user.id)
-      )
-    : [];
+  const topRecommendations = rankEvents(user, events).slice(0, 3);
+  const strongestCategory = categories
+    .filter((item): item is EventCategory => item !== "All")
+    .map((item) => ({ label: item, value: events.filter((event) => event.category === item).length + (user.interests.includes(item) ? 2 : 0) }))
+    .sort((a, b) => b.value - a.value)[0];
+  const modeAccent =
+    mode === "customer"
+      ? {
+          shell: "border-[#0095f6]/20 bg-sky-50/70",
+          customer: "bg-[#0095f6] text-white shadow-sm",
+          organizer: "text-slate-600"
+        }
+      : {
+          shell: "border-violet-200 bg-violet-50/70",
+          customer: "text-slate-600",
+          organizer: "bg-violet-600 text-white shadow-sm"
+        };
+  const messageCount = messages.filter((message) => message.fromId === user.id || message.toId === user.id).length;
 
   return (
-    <div className="space-y-4">
-      <div className="panel rounded-md p-4">
+    <div className="mx-auto max-w-[760px] space-y-4 lg:max-w-[1180px]">
+      <div className="panel rounded-md p-4 lg:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-14 w-14 items-center justify-center rounded-md bg-slate-950 text-lg font-semibold text-white">{user.avatar}</div>
+            <div className="flex h-14 w-14 items-center justify-center rounded-md bg-slate-950 text-lg font-semibold text-white lg:h-16 lg:w-16">{user.avatar}</div>
             <div>
-              <h2 className="text-2xl font-semibold">Profile</h2>
+              <h2 className="text-2xl font-semibold lg:text-3xl">Profile</h2>
               <p className="text-sm text-slate-500">Manage your details, app mode, and personal stats.</p>
             </div>
           </div>
-          <div className="rounded-md border border-slate-200 bg-slate-100/70 p-1 shadow-inner">
+          <div className={`rounded-md border p-1 shadow-inner ${modeAccent.shell}`}>
             <div className="grid grid-cols-2 gap-1">
               <button
-                className={`rounded px-3 py-2 text-sm font-semibold ${mode === "customer" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600"}`}
+                className={`rounded px-3 py-2 text-sm font-semibold ${modeAccent.customer}`}
                 onClick={() => setMode("customer")}
               >
                 Customer
               </button>
               <button
-                className={`rounded px-3 py-2 text-sm font-semibold ${mode === "organizer" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600"}`}
+                className={`rounded px-3 py-2 text-sm font-semibold ${modeAccent.organizer}`}
                 onClick={() => setMode("organizer")}
               >
                 Organizer
@@ -2276,22 +2923,25 @@ function ProfileView({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Metric label="Saved events" value={savedCount.toString()} />
+      <div className="grid gap-3 sm:grid-cols-3 lg:gap-4">
+        <Metric label="Booked events" value={bookedCount.toString()} />
         <Metric label="Friends" value={friendCount.toString()} />
         <Metric label="Mode" value={mode === "customer" ? "Customer" : "Organizer"} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[420px_minmax(0,1fr)]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_460px]">
         <form
-          className="panel rounded-md p-4"
+          className="panel rounded-md p-4 lg:p-6"
           onSubmit={(event) => {
             event.preventDefault();
             onSaveProfile(new FormData(event.currentTarget));
           }}
         >
-          <h3 className="font-semibold">Personal details</h3>
-          <div className="mt-4 space-y-3">
+          <div>
+            <h3 className="text-lg font-semibold">Personal details</h3>
+            <p className="mt-1 text-sm text-slate-500">Keep your profile clean so recommendations can stay personal.</p>
+          </div>
+          <div className="mt-5 grid gap-4 lg:grid-cols-2">
             <label className="block">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Name</span>
               <input name="name" defaultValue={user.name} className="mt-1 h-11 w-full rounded-md border border-slate-200 px-3 text-sm outline-none focus:border-teal-700" />
@@ -2313,7 +2963,7 @@ function ProfileView({
               </select>
             </label>
           </div>
-          <div className="mt-4">
+          <div className="mt-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Interests</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {onboardingCategories.map((item) => (
@@ -2326,35 +2976,78 @@ function ProfileView({
               ))}
             </div>
           </div>
-          <button className="mt-5 w-full rounded-md bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white">Save profile</button>
+          <button className="mt-6 w-full rounded-md bg-slate-950 px-4 py-3 text-sm font-semibold text-white lg:max-w-sm">Save profile</button>
+
+          <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_220px]">
+            <div className="rounded-md border border-slate-200 bg-slate-50/80 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h4 className="font-semibold">Recommendation memory</h4>
+                  <p className="mt-1 text-sm text-slate-500">These saved profile signals drive the event ranking until you edit and save again.</p>
+                </div>
+                <ShieldCheck className="hidden shrink-0 text-teal-700 sm:block" size={22} />
+              </div>
+              <div className="mt-4 grid gap-2 text-sm text-slate-600 sm:grid-cols-3">
+                <div className="rounded bg-white p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Location</p>
+                  <p className="mt-1 font-semibold text-slate-900">{user.location.label ?? user.location.city}</p>
+                </div>
+                <div className="rounded bg-white p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Budget</p>
+                  <p className="mt-1 font-semibold text-slate-900">{user.budget}</p>
+                </div>
+                <div className="rounded bg-white p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Top signal</p>
+                  <p className="mt-1 font-semibold text-slate-900">{strongestCategory?.label ?? user.interests[0] ?? "Events"}</p>
+                </div>
+              </div>
+            </div>
+            <div className="rounded-md border border-slate-200 bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Best matches</p>
+              <div className="mt-3 space-y-3">
+                {topRecommendations.length ? (
+                  topRecommendations.map(({ event, score }) => (
+                    <div key={event.id}>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="min-w-0 truncate font-semibold text-slate-700">{event.title}</span>
+                        <span className="shrink-0 text-slate-500">{score}%</span>
+                      </div>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200">
+                        <div className="h-full rounded-full bg-teal-700" style={{ width: `${score}%` }} />
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-slate-500">Matches appear once live events load for your city.</p>
+                )}
+              </div>
+            </div>
+          </div>
         </form>
 
         <div className="space-y-4">
-          <FriendChat
-            user={user}
-            friends={friends}
-            selectedFriend={selectedFriend}
-            selectedFriendId={selectedFriend?.id ?? ""}
-            setSelectedFriendId={setSelectedFriendId}
-            conversation={conversation}
-            onSend={onSendFriendMessage}
-          />
-          <div className="panel rounded-md p-4">
+          <div className="panel rounded-md p-4 lg:p-5">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="font-semibold">Account summary</h3>
+              <div>
+                <h3 className="font-semibold">Account summary</h3>
+                <p className="mt-1 text-xs text-slate-500">Current profile signals</p>
+              </div>
               <button onClick={onLogout} className="flex items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white">
                 <LogIn size={16} />
                 Logout
               </button>
             </div>
-            <div className="mt-3 grid gap-3 text-sm text-slate-600 sm:grid-cols-2">
+            <div className="mt-4 grid gap-3 text-sm text-slate-600 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
               <Info icon={MapPin} text={user.location.label ?? user.location.city} />
               <Info icon={UserRound} text={user.ageRange} />
               <Info icon={Ticket} text={user.budget} />
               <Info icon={Sparkles} text={`${user.interests.join(", ")} interests`} />
+              <Info icon={MessageSquare} text={`${messageCount} message${messageCount === 1 ? "" : "s"} in Messages`} />
+              <Info icon={Users} text={`${friends.length} friend${friends.length === 1 ? "" : "s"}`} />
             </div>
           </div>
           <CustomerAnalytics user={user} events={events} />
+          {mode === "organizer" ? <OrganizerHistory events={organizerEvents} /> : null}
         </div>
       </div>
     </div>
@@ -2368,7 +3061,8 @@ function FriendChat({
   selectedFriendId,
   setSelectedFriendId,
   conversation,
-  onSend
+  onSend,
+  showFriendPicker = true
 }: {
   user: UserProfile;
   friends: UserProfile[];
@@ -2377,6 +3071,7 @@ function FriendChat({
   setSelectedFriendId: (id: string) => void;
   conversation: FriendMessage[];
   onSend: (friendId: string, text: string) => void;
+  showFriendPicker?: boolean;
 }) {
   const [message, setMessage] = useState("");
 
@@ -2397,20 +3092,22 @@ function FriendChat({
       </div>
       {friends.length ? (
         <>
-          <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-slate-100 p-3">
-            {friends.map((friend) => (
-              <button
-                key={friend.id}
-                onClick={() => setSelectedFriendId(friend.id)}
-                className={`flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium ${
-                  selectedFriendId === friend.id ? "border-slate-950 bg-slate-950 text-white" : "border-slate-200 bg-white text-slate-600"
-                }`}
-              >
-                <span className="flex h-7 w-7 items-center justify-center rounded bg-white/15 text-xs">{friend.avatar}</span>
-                {friend.name}
-              </button>
-            ))}
-          </div>
+          {showFriendPicker ? (
+            <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-slate-100 p-3">
+              {friends.map((friend) => (
+                <button
+                  key={friend.id}
+                  onClick={() => setSelectedFriendId(friend.id)}
+                  className={`flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium ${
+                    selectedFriendId === friend.id ? "border-slate-950 bg-slate-950 text-white" : "border-slate-200 bg-white text-slate-600"
+                  }`}
+                >
+                  <span className="flex h-7 w-7 items-center justify-center rounded bg-white/15 text-xs">{friend.avatar}</span>
+                  {friend.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="min-h-[220px] space-y-2 p-4">
             {conversation.length ? (
               conversation.map((item) => {
@@ -2456,39 +3153,155 @@ function CustomerAnalytics({ user, events }: { user: UserProfile; events: EventI
   const categoryData = categories
     .filter((item): item is EventCategory => item !== "All")
     .map((item) => ({ label: item, value: events.filter((event) => event.category === item).length + (user.interests.includes(item) ? 2 : 0) }));
+  const recommendations = rankEvents(user, events).slice(0, 5);
+
   return (
-    <div className="grid gap-4 xl:grid-cols-2">
-      <div className="panel rounded-md p-4">
-        <h2 className="text-xl font-semibold">Interest profile</h2>
-        <div className="mt-4 h-72">
+    <div className="grid gap-4">
+      <div className="panel rounded-md p-4 lg:p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Interest profile</h2>
+            <p className="mt-1 text-sm text-slate-500">Weighted by your saved interests and matching live events.</p>
+          </div>
+          <Sparkles size={20} className="mt-1 shrink-0 text-violet-700" />
+        </div>
+        <div className="mt-4 h-[300px] overflow-hidden rounded-md border border-slate-100 bg-gradient-to-br from-slate-50 via-white to-teal-50/70 p-3">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={categoryData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-              <XAxis dataKey="label" />
-              <YAxis />
-              <Tooltip />
-              <Bar dataKey="value" fill="#0f766e" radius={[4, 4, 0, 0]} />
+            <BarChart data={categoryData} layout="vertical" margin={{ top: 8, right: 20, left: 12, bottom: 8 }}>
+              <CartesianGrid horizontal={false} strokeDasharray="4 4" stroke="#e2e8f0" />
+              <XAxis type="number" allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#64748b" }} />
+              <YAxis type="category" dataKey="label" width={86} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#334155", fontWeight: 600 }} />
+              <Tooltip cursor={{ fill: "rgba(15, 118, 110, 0.08)" }} contentStyle={{ borderRadius: 8, borderColor: "#e2e8f0", fontSize: 12 }} />
+              <Bar dataKey="value" fill="#0f766e" radius={[0, 8, 8, 0]} barSize={18} />
             </BarChart>
           </ResponsiveContainer>
         </div>
       </div>
-      <div className="panel rounded-md p-4">
-        <h2 className="text-xl font-semibold">Recommendation graph</h2>
-        <div className="mt-4 space-y-3">
-          {rankEvents(user, events).slice(0, 5).map(({ event, score, reason }) => (
-            <div key={event.id}>
-              <div className="flex justify-between text-sm">
-                <span>{event.title}</span>
-                <span>{score}%</span>
-              </div>
-              <div className="mt-1 h-2 rounded bg-slate-100">
-                <div className="h-2 rounded bg-teal-700" style={{ width: `${score}%` }} />
-              </div>
-              <p className="mt-1 text-xs text-slate-500">{reason}</p>
+      <div className="panel rounded-md p-4 lg:p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Recommendation graph</h2>
+            <p className="mt-1 text-sm text-slate-500">Match strength across the highest-ranked events.</p>
+          </div>
+          <Bot size={20} className="mt-1 shrink-0 text-teal-700" />
+        </div>
+        <div className="mt-4 min-h-[300px] rounded-md border border-slate-100 bg-gradient-to-br from-slate-50 via-white to-blue-50/60 p-4">
+          {recommendations.length ? (
+            <div className="flex h-full flex-col justify-between gap-3">
+              {recommendations.map(({ event, score, reason }) => (
+                <div key={event.id} className="rounded-md bg-white/85 p-3 shadow-sm">
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span className="min-w-0 truncate font-semibold text-slate-800">{event.title}</span>
+                    <span className="shrink-0 rounded-full bg-slate-950 px-2 py-0.5 text-xs font-semibold text-white">{score}%</span>
+                  </div>
+                  <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-200">
+                    <div className="h-full rounded-full bg-gradient-to-r from-[#0095f6] via-[#0f766e] to-[#7c3aed]" style={{ width: `${score}%` }} />
+                  </div>
+                  <p className="mt-2 line-clamp-2 text-xs leading-5 text-slate-500">{reason}</p>
+                </div>
+              ))}
             </div>
-          ))}
+          ) : (
+            <div className="grid h-full place-items-center rounded-md bg-white/70 p-4 text-center text-sm text-slate-500">
+              Live events will appear here once a city source returns matches.
+            </div>
+          )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function OrganizerHistory({ events }: { events: EventItem[] }) {
+  const sortedEvents = [...events].sort((a, b) => new Date(b.startsAt).getTime() - new Date(a.startsAt).getTime());
+  const pastEvents = sortedEvents.filter(isExpired);
+  const activeEvents = sortedEvents.filter((event) => !isExpired(event));
+  const categoryData = categories
+    .filter((item): item is EventCategory => item !== "All")
+    .map((item) => ({ label: item, value: events.filter((event) => event.category === item).length }))
+    .filter((item) => item.value > 0);
+  const performanceData = sortedEvents.slice(0, 8).map((event) => ({
+    label: event.title.length > 14 ? `${event.title.slice(0, 14)}...` : event.title,
+    views: event.views,
+    joins: event.booked,
+    revenue: event.booked * event.price
+  }));
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Metric label="Active uploads" value={activeEvents.length.toString()} />
+        <Metric label="Past events" value={pastEvents.length.toString()} />
+        <Metric label="Total revenue" value={`$${events.reduce((sum, event) => sum + event.booked * event.price, 0).toLocaleString()}`} />
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <div className="panel rounded-md p-4">
+          <h2 className="text-xl font-semibold">Organizer history</h2>
+          <p className="mt-1 text-sm text-slate-500">Expired events leave discovery automatically and stay here for the same account.</p>
+          <div className="mt-4 max-h-[360px] divide-y divide-slate-100 overflow-y-auto">
+            {sortedEvents.length ? (
+              sortedEvents.map((event) => (
+                <div key={event.id} className="flex items-center gap-3 py-3">
+                  <div className="relative h-14 w-16 shrink-0 overflow-hidden rounded">
+                    <Image src={event.image} alt={event.title} fill className="object-cover" sizes="64px" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{event.title}</p>
+                    <p className="text-sm text-slate-500">{event.city} | {formatDate(event.startsAt)} | {isExpired(event) ? "History" : "Live in discovery"}</p>
+                  </div>
+                  <span className={`rounded-full px-2 py-1 text-xs font-semibold ${isExpired(event) ? "bg-slate-100 text-slate-600" : "bg-emerald-50 text-emerald-700"}`}>
+                    {isExpired(event) ? "Past" : "Active"}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className="rounded-md bg-slate-50 p-4 text-sm text-slate-500">Published organizer events will appear here.</p>
+            )}
+          </div>
+        </div>
+        <div className="panel rounded-md p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-semibold">Event data science</h2>
+              <p className="mt-1 text-sm text-slate-500">Views and joins across the latest organizer uploads.</p>
+            </div>
+            <BarChartIcon />
+          </div>
+          <div className="mt-4 aspect-[16/10] min-h-72 overflow-hidden rounded-md border border-slate-100 bg-gradient-to-br from-slate-50 via-white to-sky-50/70 p-3">
+            {performanceData.length ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={performanceData} margin={{ top: 10, right: 18, left: 0, bottom: 42 }}>
+                  <CartesianGrid vertical={false} strokeDasharray="4 4" stroke="#e2e8f0" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} angle={-25} textAnchor="end" tick={{ fontSize: 11, fill: "#64748b" }} />
+                  <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#64748b" }} width={44} />
+                  <Tooltip cursor={{ fill: "rgba(0, 149, 246, 0.08)" }} contentStyle={{ borderRadius: 8, borderColor: "#e2e8f0", fontSize: 12 }} />
+                  <Bar dataKey="views" fill="#0095f6" radius={[6, 6, 2, 2]} barSize={18} />
+                  <Bar dataKey="joins" fill="#0f766e" radius={[6, 6, 2, 2]} barSize={18} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="grid h-full place-items-center rounded-md bg-slate-50 p-4 text-center text-sm text-slate-500">Create an event to start building organizer analytics.</div>
+            )}
+          </div>
+          {categoryData.length ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {categoryData.map((item) => (
+                <span key={item.label} className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{item.label}: {item.value}</span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BarChartIcon() {
+  return (
+    <div className="flex h-9 w-9 shrink-0 items-end gap-1 rounded-md bg-slate-950 p-2 text-white" aria-hidden="true">
+      <span className="h-3 w-1.5 rounded-full bg-sky-300" />
+      <span className="h-5 w-1.5 rounded-full bg-teal-300" />
+      <span className="h-4 w-1.5 rounded-full bg-violet-300" />
     </div>
   );
 }
@@ -2499,7 +3312,8 @@ function Chatbot({
   setInput,
   send,
   mode,
-  loading
+  loading,
+  onBack
 }: {
   messages: Array<{ role: "user" | "assistant"; text: string }>;
   input: string;
@@ -2507,50 +3321,131 @@ function Chatbot({
   send: (prompt?: string) => void;
   mode: "customer" | "organizer";
   loading: boolean;
+  onBack: () => void;
 }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
   const prompts =
     mode === "customer"
-      ? ["Basketball tournaments in Sydney?", "Music events in Auckland", "What's on in Brisbane this weekend?", "Free events near me"]
-      : ["How do live sources work?", "Best time to host tech event", "Predict attendance", "How should I price an event?"];
+      ? ["When is the next Metallica concert?", "Explain quantum computing simply", "What's on in Melbourne this weekend?", "How do I use the map?"]
+      : ["How do live sources work?", "Write marketing copy", "Predict attendance", "How should I price an event?"];
+  const capabilities =
+    mode === "customer"
+      ? ["General questions", "Live event discovery", "App navigation", "Map, profile, and messages help"]
+      : ["General questions", "Organizer strategy", "Demand prediction", "Marketing copy"];
+
+  useEffect(() => {
+    scrollRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, loading]);
 
   return (
-    <div className="panel rounded-md">
-      <div className="border-b border-slate-200 p-4">
-        <h2 className="flex items-center gap-2 text-xl font-semibold">
-          <Bot size={21} />
-          AI chatbot
-        </h2>
-        <p className="text-sm text-slate-500">{mode === "customer" ? "Event discovery with user-context RAG." : "Organizer strategy, pricing, timing, and demand support."}</p>
-      </div>
-      <div className="min-h-[470px] space-y-3 p-4">
-        {messages.map((message, index) => (
-          <div key={`${message.role}-${index}`} className={`max-w-[82%] whitespace-pre-line rounded-md p-3 text-sm ${message.role === "user" ? "ml-auto bg-slate-900 text-white" : "bg-slate-100 text-slate-800"}`}>
-            {message.text}
-          </div>
-        ))}
-        {loading && <div className="max-w-[82%] rounded-md bg-slate-100 p-3 text-sm text-slate-500">Thinking...</div>}
-      </div>
-      <div className="flex flex-wrap gap-2 border-t border-slate-100 px-4 py-3">
-        {prompts.map((prompt) => (
-          <button key={prompt} onClick={() => send(prompt)} className="rounded border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50">
-            {prompt}
+    <div className="mx-auto grid h-dvh max-h-dvh w-full max-w-[1180px] overflow-hidden bg-[#05080d] text-white shadow-2xl sm:h-[calc(100dvh-118px)] sm:max-h-[calc(100dvh-118px)] sm:rounded-[28px] lg:grid-cols-[minmax(0,1fr)_330px]">
+      <div className="flex min-h-0 flex-col">
+        <div className="safe-top flex items-center gap-3 border-b border-white/5 bg-[#0b0f16] px-3 py-3 sm:px-4 sm:py-4 lg:px-6">
+          <button onClick={onBack} className="flex h-10 w-10 items-center justify-center rounded-full text-[#0a84ff] hover:bg-white/5 lg:hidden" aria-label="Back to home">
+            <ChevronLeft size={28} />
           </button>
-        ))}
+          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white">
+            <div className="grid h-10 w-10 place-items-center rounded-full bg-[conic-gradient(from_30deg,#8b5cf6,#ec4899,#38bdf8,#8b5cf6)]">
+              <Bot className="text-white drop-shadow" size={22} />
+            </div>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <h2 className="truncate text-lg font-semibold">e-vento</h2>
+              <span className="grid h-5 w-5 place-items-center rounded-full bg-white text-[#0a84ff]">
+                <Check size={13} strokeWidth={3} />
+              </span>
+            </div>
+            <p className="truncate text-xs text-zinc-400">{mode === "customer" ? "Personal event assistant" : "Organizer strategy assistant"}</p>
+          </div>
+          <button className="grid h-10 w-10 place-items-center rounded-full text-[#0a84ff] hover:bg-white/5" aria-label="Chat tools">
+            <span className="grid grid-cols-2 gap-1">
+              <span className="h-2 w-2 rounded-[3px] bg-current" />
+              <span className="h-2 w-2 rounded-[3px] bg-current" />
+              <span className="h-2 w-2 rounded-[3px] bg-current" />
+              <span className="h-2 w-2 rounded-[3px] bg-current" />
+            </span>
+          </button>
+        </div>
+        <div className="no-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-3 py-5 lg:px-8">
+          <p className="text-center text-xs font-medium uppercase tracking-wide text-zinc-500">e-vento assistant</p>
+          {messages.map((message, index) => {
+            const mine = message.role === "user";
+            return (
+              <div key={`${message.role}-${index}`} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`max-w-[88%] whitespace-pre-line px-4 py-3 text-[15px] leading-5 lg:max-w-[68%] ${
+                    mine ? "rounded-[22px] bg-[#1d4dff] text-white" : "rounded-[22px] rounded-bl-md bg-[#30333d] text-zinc-50"
+                  }`}
+                >
+                  {message.text}
+                </div>
+              </div>
+            );
+          })}
+          {loading ? (
+            <div className="flex justify-start">
+              <div className="rounded-[22px] bg-[#30333d] px-4 py-3 text-[15px] text-zinc-400">Generating...</div>
+            </div>
+          ) : null}
+          <div ref={scrollRef} className="h-1" />
+        </div>
+        <div className="no-scrollbar flex gap-2 overflow-x-auto border-t border-white/5 px-3 py-3 lg:hidden">
+          {prompts.map((prompt) => (
+            <button key={prompt} onClick={() => send(prompt)} className="shrink-0 rounded-full bg-[#272a31] px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-[#343842]">
+              {prompt}
+            </button>
+          ))}
+        </div>
+        <div className="safe-bottom flex items-center gap-2 bg-[#05080d] px-3 pb-3 pt-2 sm:gap-3 sm:pb-5 lg:px-6">
+          <button className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-4xl font-light leading-none text-zinc-300 hover:bg-white/5" aria-label="Add attachment">
+            +
+          </button>
+          <input
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") send();
+            }}
+            className="h-14 min-w-0 flex-1 rounded-full border-0 bg-[#333333] px-5 text-base text-white outline-none placeholder:text-zinc-400"
+            placeholder="Ask anything..."
+          />
+          <button onClick={() => send()} disabled={loading} className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#0a84ff] text-white disabled:cursor-not-allowed disabled:opacity-60" aria-label="Send message">
+            <span className="flex items-end gap-1">
+              <span className="h-5 w-1.5 rounded-full bg-white" />
+              <span className="h-8 w-1.5 rounded-full bg-white" />
+              <span className="h-4 w-1.5 rounded-full bg-white" />
+            </span>
+          </button>
+        </div>
       </div>
-      <div className="flex gap-2 border-t border-slate-200 p-4">
-        <input
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") send();
-          }}
-          className="h-11 flex-1 rounded-md border border-slate-200 px-3 text-sm outline-none focus:border-teal-700"
-          placeholder="Ask for events, live sources, forecasts, pricing, or marketing ideas"
-        />
-        <button onClick={() => send()} disabled={loading} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">
-          {loading ? "..." : "Send"}
-        </button>
-      </div>
+      <aside className="hidden min-h-0 overflow-y-auto border-l border-white/5 bg-[#0b0f16] p-5 lg:block">
+          <div className="flex flex-col items-center text-center">
+          <div className="grid h-24 w-24 place-items-center rounded-full bg-white">
+            <div className="grid h-20 w-20 place-items-center rounded-full bg-[conic-gradient(from_30deg,#8b5cf6,#ec4899,#38bdf8,#8b5cf6)]">
+              <Bot className="text-white drop-shadow" size={34} />
+            </div>
+          </div>
+          <h3 className="mt-4 text-xl font-semibold">e-vento</h3>
+          <p className="mt-1 text-sm text-zinc-400">Ask anything, search live events, or get help using the app.</p>
+        </div>
+        <div className="mt-6 space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Can help with</p>
+          {capabilities.map((item) => (
+            <div key={item} className="rounded-2xl bg-[#161a22] px-4 py-3 text-sm text-zinc-200">
+              {item}
+            </div>
+          ))}
+        </div>
+        <div className="mt-6 space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Quick prompts</p>
+          {prompts.map((prompt) => (
+            <button key={prompt} onClick={() => send(prompt)} className="w-full rounded-2xl bg-[#272a31] px-4 py-3 text-left text-sm font-medium text-zinc-100 hover:bg-[#343842]">
+              {prompt}
+            </button>
+          ))}
+        </div>
+      </aside>
     </div>
   );
 }
@@ -2620,6 +3515,66 @@ function displayPrice(event: EventItem) {
 function isWeekend(value: string) {
   const day = new Date(value).getDay();
   return day === 0 || day === 6;
+}
+
+function isExpired(event: EventItem) {
+  return new Date(event.endsAt).getTime() < Date.now();
+}
+
+function isSameCity(a: string, b: string) {
+  const first = normalizeCity(a);
+  const second = normalizeCity(b);
+  return first === second || first.includes(second) || second.includes(first);
+}
+
+function activeCityEvents(events: EventItem[], location: UserProfile["location"]) {
+  return events.filter((event) => event.visibility === "public" && !isExpired(event) && (isSameCity(event.city, location.city) || Boolean(location.label && isSameCity(event.city, location.label))));
+}
+
+function mergeEvents(primary: EventItem[], secondary: EventItem[]) {
+  const seen = new Set<string>();
+  return [...primary, ...secondary].filter((event) => {
+    if (seen.has(event.id)) return false;
+    seen.add(event.id);
+    return true;
+  });
+}
+
+function locationForCity(city: string, fallback: UserProfile["location"]) {
+  const normalized = city.toLowerCase();
+  if (normalized.includes("sydney")) return { city: "Sydney", lat: -33.8688, lng: 151.2093, label: city };
+  if (normalized.includes("melbourne")) return { city: "Melbourne", lat: -37.8136, lng: 144.9631, label: city };
+  return { city, lat: fallback.lat, lng: fallback.lng, label: city };
+}
+
+function normalizeCity(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function eventToRow(event: EventItem, organizerId: string) {
+  return {
+    id: event.id,
+    organizer_id: organizerId,
+    title: event.title,
+    description: event.description,
+    image: event.image,
+    category: event.category,
+    tags: event.tags,
+    starts_at: event.startsAt,
+    ends_at: event.endsAt,
+    city: event.city,
+    address: event.address,
+    lat: event.lat,
+    lng: event.lng,
+    price: event.price,
+    capacity: event.capacity,
+    booked: event.booked,
+    interested: event.interested,
+    views: event.views,
+    clicks: event.clicks,
+    visibility: event.visibility,
+    refund_policy: event.refundPolicy
+  };
 }
 
 function profileFromAuthUser(authUser: { id: string; email?: string; user_metadata?: Record<string, unknown> }) {
@@ -2759,7 +3714,7 @@ function searchLocalRecommendations(query: string, user: UserProfile, pool: Even
   const words = query.toLowerCase().split(/\s+/).filter((word) => word.length > 2);
   return rankEvents(user, pool)
     .filter(({ event }) => {
-      const text = `${event.title} ${event.description} ${event.category} ${event.tags.join(" ")}`.toLowerCase();
+      const text = `${event.title} ${event.description} ${event.category} ${event.city} ${event.address} ${event.tags.join(" ")}`.toLowerCase();
       return words.length === 0 || words.some((word) => text.includes(word));
     })
     .sort((a, b) => localSearchScore(b.event, words) - localSearchScore(a.event, words));
@@ -2769,9 +3724,11 @@ function localSearchScore(event: EventItem, words: string[]) {
   const title = event.title.toLowerCase();
   const tags = event.tags.join(" ").toLowerCase();
   const description = event.description.toLowerCase();
+  const locality = `${event.city} ${event.address}`.toLowerCase();
   return words.reduce((score, word) => {
     if (title.includes(word)) return score + 5;
     if (tags.includes(word)) return score + 4;
+    if (locality.includes(word)) return score + 3;
     if (description.includes(word)) return score + 2;
     return score;
   }, 0);
